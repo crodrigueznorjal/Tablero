@@ -1,0 +1,287 @@
+    /* ================================================================
+     * MÓDULO: sell-out
+     * Sección completa de Sell OUT + NotificationSidebar.
+     * Modificar aquí: layout SO, filtros SO, correcciones, KPIs SO.
+     * Componentes: SellOutSection · NotificationSidebar
+     * ================================================================ */
+    function SellOutSection({apiAgg,t,cdStyle,f,sf,filterOpen,setFilterOpen,ti,setTi,tiPeriods,tiCurKey,tiPrevKey,noOl=false,invCoverage={products:{},clients:{}},prodMetrics={}}){
+      const fdBase=useMemo(()=>ti.gran==="day"?apiAgg?.heatmap||[]:apiAgg?.timeseries||[],[apiAgg,ti.gran]);
+      const tiCur=useMemo(()=>filterTiCur(fdBase,ti.gran,tiCurKey,tiPrevKey,ti.rangeMode),[fdBase,tiCurKey,tiPrevKey,ti.gran,ti.rangeMode]);
+      const tiPrev=useMemo(()=>filterTiPrev(fdBase,ti.gran,tiCurKey,tiPrevKey,ti.rangeMode),[fdBase,tiCurKey,tiPrevKey,ti.gran,ti.rangeMode]);
+      const customers=useMemo(()=>apiAgg?.customers||[],[apiAgg]);
+      const tiCurCust=useMemo(()=>filterTiCur(customers,ti.gran,tiCurKey,tiPrevKey,ti.rangeMode,customers),[customers,tiCurKey,tiPrevKey,ti.gran,ti.rangeMode]);
+      const tiPrevCust=useMemo(()=>filterTiPrev(customers,ti.gran,tiCurKey,tiPrevKey,ti.rangeMode),[customers,tiCurKey,tiPrevKey,ti.gran,ti.rangeMode]);
+      const tiCurKam=useMemo(()=>filterTiCur(apiAgg?.kam||[],ti.gran,tiCurKey,tiPrevKey,ti.rangeMode,apiAgg?.kam||[]),[apiAgg,tiCurKey,tiPrevKey,ti.gran,ti.rangeMode]);
+      const tiCurCanal=useMemo(()=>filterTiCur(apiAgg?.canal||[],ti.gran,tiCurKey,tiPrevKey,ti.rangeMode,apiAgg?.canal||[]),[apiAgg,tiCurKey,tiPrevKey,ti.gran,ti.rangeMode]);
+      const tiCurStatus=useMemo(()=>filterTiCur(apiAgg?.status||[],ti.gran,tiCurKey,tiPrevKey,ti.rangeMode,apiAgg?.status||[]),[apiAgg,tiCurKey,tiPrevKey,ti.gran,ti.rangeMode]);
+      const tiCurProds=useMemo(()=>filterTiCur(apiAgg?.products||[],ti.gran,tiCurKey,tiPrevKey,ti.rangeMode,apiAgg?.products||[]),[apiAgg,tiCurKey,tiPrevKey,ti.gran,ti.rangeMode]);
+      const tiCurGeo=useMemo(()=>filterTiCur(apiAgg?.geography||[],ti.gran,tiCurKey,tiPrevKey,ti.rangeMode,apiAgg?.geography||[]),[apiAgg,tiCurKey,tiPrevKey,ti.gran,ti.rangeMode]);
+      const tiCurProdsFiltered=useMemo(()=>f.Item?tiCurProds.filter(r=>r.ItemName===f.Item):tiCurProds,[tiCurProds,f.Item]);
+      const tiCurCustFiltered=useMemo(()=>f.Card?tiCurCust.filter(r=>(r.CardCode||r.Card)===f.Card):tiCurCust,[tiCurCust,f.Card]);
+      const fdFiltered=useMemo(()=>{if(f.Item)return(apiAgg?.products||[]).filter(r=>r.ItemName===f.Item);return fdBase;},[fdBase,f.Item,apiAgg]);
+      const tiCurFd=useMemo(()=>(f.Item||f.Card)?filterTiCur(fdFiltered,ti.gran,tiCurKey,tiPrevKey,ti.rangeMode):tiCur,[fdFiltered,tiCurKey,tiPrevKey,ti.gran,ti.rangeMode,f.Item,f.Card,tiCur]);
+      const tiPrevFd=useMemo(()=>(f.Item||f.Card)?filterTiPrev(fdFiltered,ti.gran,tiCurKey,tiPrevKey,ti.rangeMode):tiPrev,[fdFiltered,tiCurKey,tiPrevKey,ti.gran,ti.rangeMode,f.Item,f.Card,tiPrev]);
+      return<>
+        {tiCurKey!==null&&tiCur.length===0&&<div style={{padding:"14px 20px",borderRadius:12,border:"1px solid rgba(255,255,255,0.08)",background:"rgba(255,255,255,0.03)",marginBottom:16,display:"flex",alignItems:"center",gap:10}}><span style={{fontSize:18,opacity:0.5}}>📭</span><span style={{fontSize:12,color:"rgba(255,255,255,0.4)"}}>Sin datos registrados {{"day":"el día","week":"la semana","month":"el mes","quarter":"el trimestre","year":"el año"}[ti.gran]||"en el período"} seleccionado.</span></div>}
+        <KR tiCur={tiCurFd} tiPrev={tiPrevFd} tiAll={fdFiltered} gran={ti.gran} tiPrevKey={tiPrevKey} rangeMode={ti.rangeMode} t={t} metricLabel="Ventas Und." isCurrency={false} soMode={true} cliPeriod={apiAgg?.cli_period||{}}/>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(420px,100%),1fr))",gap:18,marginBottom:18}}>
+          <FullscreenWrapper t={t} cdStyle={cdStyle}><Ar f={f} sf={sf} t={t} d={fdFiltered} ti={ti} setTi={setTi} tiPrevKey={tiPrevKey} isCurrency={false} metricLabel="Ventas Und." showOrders={false}/></FullscreenWrapper>
+          <FullscreenWrapper t={t} cdStyle={cdStyle}><ScSO tiCurCust={tiCurCust} tiCurProds={tiCurProds} gran={ti.gran} f={f} sf={sf} t={t} metricLabel="Ventas Und." noOl={noOl} invCoverage={invCoverage} prodMetrics={prodMetrics}/></FullscreenWrapper>
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(420px,100%),1fr))",gap:18,marginBottom:18}}>
+          <FullscreenWrapper t={t} cdStyle={cdStyle}><De d={apiAgg?.heatmap||[]} dProds={tiCurProds} f={f} sf={sf} t={t} setTi={setTi} ti={ti} tiPeriods={tiPeriods} gran={ti.gran} tiCurKey={tiCurKey} isCurrency={false} metricLabel="Ventas Und."/></FullscreenWrapper>
+          <FullscreenWrapper t={t} cdStyle={cdStyle}><Km d={tiCurKam} dDim={tiCurCanal} dAll={apiAgg?.kam||[]} dCust={tiCurCustFiltered} dGeo={tiCurGeo} dStatus={tiCurStatus} f={f} sf={sf} t={t} isCurrency={false} metricLabel="Ventas Und." showGeo={tiCurGeo.length>0}/></FullscreenWrapper>
+          <FullscreenWrapper t={t} cdStyle={cdStyle}><Pa d={tiCurProds} dCust={tiCurCust} f={f} sf={sf} t={t} isCurrency={false} metricLabel="Ventas Und."/></FullscreenWrapper>
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(420px,100%),1fr))",gap:18}}>
+          <FullscreenWrapper t={t} cdStyle={cdStyle}><CP d={tiCurProdsFiltered} gran={ti.gran} tiCurKey={tiCurKey} f={f} sf={sf} t={t} isCurrency={false} metricLabel="Ventas Und."/></FullscreenWrapper>
+          <FullscreenWrapper t={t} cdStyle={cdStyle}><Pr d={tiCurProdsFiltered} f={f} sf={sf} t={t} isCurrency={false} metricLabel="Ventas Und." soMode={true} prodMetrics={prodMetrics}/></FullscreenWrapper>
+        </div>
+        <FilterSidebar open={filterOpen} onClose={()=>setFilterOpen(false)} f={f} sf={sf} d={[]} filters={apiAgg?.filters||{}} ti={ti} setTi={setTi} tiPeriods={tiPeriods}/>
+      </>;
+    }
+
+    /* ============ NOTIFICATION SIDEBAR ============ */
+    const NOTIF_LS_KEY="dashboard_growth_history_si";
+    const NOTIF_LS_KEY_SO="dashboard_growth_history_so";
+    const NOTIF_LS_KEY_INV="dashboard_growth_history_inv";
+    const fmtTs=ts=>{const d=new Date(ts);return d.toLocaleDateString("es-MX",{day:"2-digit",month:"short",year:"numeric"})+" "+d.toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});};
+    const fmtTsShort=ts=>{const d=new Date(ts);const now=new Date();const diff=now-d;if(diff<86400000)return d.toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});if(diff<604800000)return d.toLocaleDateString("es-MX",{weekday:"short",day:"2-digit",month:"short"});return d.toLocaleDateString("es-MX",{day:"2-digit",month:"short",year:"numeric"});};
+
+    function NotificationSidebar({open,onClose,notifs,notifHistory,onClearHistory,t,tiCurKey,tiPrevKey,gran,sectionMode="si",sectionLabel,corrections=[],retroactiveAdds=[],soSeenSet}){
+      const ref=useRef(null);
+      const closeCb=useCallback(()=>onClose(),[onClose]);
+      const[tab,setTab]=useState("current");
+
+      useEffect(()=>{
+        if(!open)return;
+        const h=e=>{if(ref.current&&!ref.current.contains(e.target))closeCb();};
+        const tm=setTimeout(()=>document.addEventListener("mousedown",h),80);
+        return()=>{clearTimeout(tm);document.removeEventListener("mousedown",h);};
+      },[open,closeCb]);
+      useEffect(()=>{
+        if(open)document.body.style.overflow="hidden";
+        else document.body.style.overflow="";
+        return()=>{document.body.style.overflow="";};
+      },[open]);
+
+      const isInv=sectionMode==="inv";
+      const hasData=!isInv&&tiCurKey!==null&&tiPrevKey!==null;
+      const submarcaNotifs=isInv?[]:notifs.filter(n=>n.type==="submarca");
+      const subcatNotifs=isInv?[]:notifs.filter(n=>n.type==="subcategoria");
+      const sortedHistory=[...notifHistory].sort((a,b)=>b.lastSeen-a.lastSeen);
+      const histSubM=sortedHistory.filter(h=>h.type==="submarca");
+      const histSubC=sortedHistory.filter(h=>h.type==="subcategoria");
+      const TAG_COLORS={"STOCK MUERTO":{c:"#6B7280",bg:"rgba(107,114,128,0.12)"},"VENTA DETENIDA":{c:"#EF4444",bg:"rgba(239,68,68,0.12)"},"CAÍDA DE DEMANDA":{c:"#8B5CF6",bg:"rgba(139,92,246,0.12)"}};
+
+      const cardStyle={background:"rgba(255,255,255,0.04)",border:"1px solid rgba(255,255,255,0.08)",borderRadius:12,padding:"12px 14px",marginBottom:10,fontFamily:"'Montserrat',sans-serif"};
+      const badge=(v,pos)=><span style={{fontSize:11,fontWeight:700,color:pos?"#34D399":"#F87171",background:pos?"rgba(52,211,153,0.12)":"rgba(248,113,113,0.12)",borderRadius:6,padding:"2px 7px"}}>{pos?"+":""}{(v*100).toFixed(1)}%</span>;
+
+      const NotifCard=({n,isHistory})=><div style={{...cardStyle,borderColor:isHistory?"rgba(255,255,255,0.05)":"rgba(255,255,255,0.08)"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:8}}>
+          <div style={{flex:1,minWidth:0}}>
+            <div style={{fontSize:13,fontWeight:400,color:"#F1F5F9",marginBottom:2,fontFamily:"'Montserrat',sans-serif"}}>{n.name}</div>
+            <div style={{fontSize:10,color:"rgba(255,255,255,0.4)",fontFamily:"'Montserrat',sans-serif"}}>dentro de <span style={{color:n.type==="submarca"?"#A78BFA":"#FBBF24",fontWeight:400}}>{n.parent}</span></div>
+          </div>
+          <div style={{textAlign:"right",flexShrink:0,marginLeft:10}}>
+            {isHistory
+              ?<><div style={{fontSize:9,color:"rgba(255,255,255,0.3)",marginBottom:2}}>Última vez</div><div style={{fontSize:10,fontWeight:600,color:"rgba(255,255,255,0.5)"}}>{fmtTsShort(n.lastSeen)}</div></>
+              :<><div style={{fontSize:10,color:"rgba(255,255,255,0.4)",marginBottom:3}}>Ventaja</div><span style={{fontSize:12,fontWeight:800,color:"#34D399"}}>+{((n.diff||0)*100).toFixed(1)}pp</span></>
+            }
+          </div>
+        </div>
+        {isHistory&&<>
+          <div style={{display:"flex",gap:6,marginBottom:8,flexWrap:"wrap"}}>
+            <span style={{fontSize:9,color:"rgba(255,255,255,0.35)",background:"rgba(255,255,255,0.05)",borderRadius:5,padding:"2px 8px"}}>Primera alerta: {fmtTs(n.firstSeen)}</span>
+            <span style={{fontSize:9,color:"rgba(255,255,255,0.35)",background:"rgba(255,255,255,0.05)",borderRadius:5,padding:"2px 8px"}}>{n.occurrences.length} {n.occurrences.length===1?"vez":"veces"} detectada{n.occurrences.length>1?"s":""}</span>
+          </div>
+          <div style={{maxHeight:110,overflowY:"auto",marginBottom:4}}>
+            {[...n.occurrences].reverse().map((o,i)=><div key={i} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"5px 8px",borderRadius:6,background:"rgba(255,255,255,0.02)",marginBottom:4,border:"1px solid rgba(255,255,255,0.04)"}}>
+              <div style={{fontSize:9,color:"rgba(255,255,255,0.4)"}}>{fmtTs(o.ts)}</div>
+              <div style={{display:"flex",gap:6}}>
+                <span style={{fontSize:9,color:"rgba(255,255,255,0.4)"}}>hijo {badge(o.growth,o.growth>0)}</span>
+                <span style={{fontSize:9,color:"rgba(255,255,255,0.4)"}}>padre {badge(o.parentGrowth,o.parentGrowth>0)}</span>
+              </div>
+            </div>)}
+          </div>
+        </>}
+        {!isHistory&&<div style={{display:"flex",gap:8}}>
+          <div style={{flex:1,background:"rgba(255,255,255,0.04)",borderRadius:8,padding:"8px 10px",textAlign:"center"}}>
+            <div style={{fontSize:9,color:"rgba(255,255,255,0.35)",marginBottom:4,textTransform:"uppercase",letterSpacing:0.5}}>{n.type==="submarca"?"Submarca":"Subcateg."}</div>
+            {badge(n.growth,n.growth>0)}
+          </div>
+          <div style={{flex:1,background:"rgba(255,255,255,0.04)",borderRadius:8,padding:"8px 10px",textAlign:"center"}}>
+            <div style={{fontSize:9,color:"rgba(255,255,255,0.35)",marginBottom:4,textTransform:"uppercase",letterSpacing:0.5}}>{n.type==="submarca"?"Marca padre":"Categ. padre"}</div>
+            {badge(n.parentGrowth,n.parentGrowth>0)}
+          </div>
+          <div style={{flex:1,background:"rgba(255,255,255,0.04)",borderRadius:8,padding:"8px 10px",textAlign:"center"}}>
+            <div style={{fontSize:9,color:"rgba(255,255,255,0.35)",marginBottom:4,textTransform:"uppercase",letterSpacing:0.5}}>Participación</div>
+            <span style={{fontSize:11,fontWeight:700,color:"#FBBF24"}}>{(n.pct*100).toFixed(1)}%</span>
+          </div>
+        </div>}
+        {!isHistory&&<div style={{marginTop:8,fontSize:10,color:"rgba(255,255,255,0.5)"}}>{F$(n.fp)} en el período actual</div>}
+      </div>;
+
+      const SectionHeader=({label,count,color,border})=><div style={{display:"flex",alignItems:"center",gap:8,marginBottom:12}}>
+        <div style={{background:color,borderRadius:6,padding:"4px 10px",fontSize:11,fontWeight:400,color:border,border:"1px solid "+border+"44",fontFamily:"'Montserrat',sans-serif"}}>{label}</div>
+        <div style={{flex:1,height:1,background:"rgba(255,255,255,0.06)"}}/>
+        <span style={{fontSize:10,color:"rgba(255,255,255,0.3)",fontWeight:400,fontFamily:"'Montserrat',sans-serif"}}>{count}</span>
+      </div>;
+
+      return <>
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",zIndex:290,opacity:open?1:0,pointerEvents:open?"auto":"none",transition:"opacity 0.3s cubic-bezier(0.4,0,0.2,1)"}} onClick={closeCb}/>
+        <div ref={ref} style={{position:"fixed",top:0,right:0,bottom:0,width:window.innerWidth<=768?"100vw":400,background:"#0a0a0c",borderLeft:"1px solid rgba(255,255,255,0.06)",zIndex:300,transform:open?"translateX(0)":"translateX(calc(100% + 2px))",transition:"transform 0.3s cubic-bezier(0.4,0,0.2,1)",display:"flex",flexDirection:"column",boxShadow:open?"-2px 0 40px rgba(0,0,0,0.7)":"none"}}>
+
+          {/* Header */}
+          <div style={{padding:"20px 22px 0",borderBottom:"1px solid rgba(255,255,255,0.06)",flexShrink:0}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+              <div style={{display:"flex",alignItems:"center",gap:10}}>
+                <div>
+                  <div style={{fontSize:14,fontWeight:300,letterSpacing:"0.06em",color:"#ffffff"}}>Notificaciones</div>
+                  <div style={{fontSize:10,fontWeight:300,color:"rgba(255,255,255,0.35)",letterSpacing:"0.06em"}}>{sectionLabel||({si:"Crecimiento · Sell IN · Full Price",so:"Crecimiento · Sell OUT · Unidades",inv:"Diagnóstico · Inventarios"}[sectionMode]||"")}</div>
+                </div>
+                {(notifs.length+corrections.length+retroactiveAdds.length)>0&&<span style={{background:"rgba(200,169,110,0.15)",color:"#c8a96e",borderRadius:10,padding:"2px 8px",fontSize:10,fontWeight:400,border:"1px solid rgba(200,169,110,0.25)",letterSpacing:"0.08em"}}>{notifs.length+corrections.length+retroactiveAdds.length}</span>}
+              </div>
+              <button onClick={closeCb} style={{background:"rgba(255,255,255,0.05)",border:"1px solid rgba(255,255,255,0.08)",borderRadius:8,width:32,height:32,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",color:"rgba(255,255,255,0.45)",fontSize:18,fontFamily:"sans-serif"}}>&times;</button>
+            </div>
+            {/* Tabs */}
+            <div style={{display:"flex",gap:0,marginBottom:0}}>
+              {(isInv?[["current","Diagnóstico",notifs.length]]:[ ["current","Actuales",notifs.length],["history","Historial",notifHistory.length]]).map(([id,label,cnt])=><button key={id} onClick={()=>setTab(id)} style={{flex:1,padding:"10px 0",background:"transparent",border:"none",borderBottom:tab===id?"2px solid #c8a96e":"2px solid transparent",color:tab===id?"#c8a96e":"rgba(255,255,255,0.35)",fontSize:12,fontWeight:tab===id?400:300,cursor:"pointer",fontFamily:"'Montserrat',sans-serif",display:"flex",alignItems:"center",justifyContent:"center",gap:6,letterSpacing:"0.06em",transition:"all 0.2s"}}>
+                {label}
+                {cnt>0&&<span style={{background:tab===id?"rgba(200,169,110,0.15)":"rgba(255,255,255,0.06)",color:tab===id?"#c8a96e":"rgba(255,255,255,0.35)",borderRadius:8,padding:"1px 6px",fontSize:10,fontWeight:400,border:tab===id?"1px solid rgba(200,169,110,0.25)":"1px solid transparent"}}>{cnt}</span>}
+              </button>)}
+            </div>
+          </div>
+
+          {/* Body */}
+          <div className="sidebar-scroll" style={{flex:1,overflowY:"auto",padding:"18px 22px"}}>
+
+            {/* ── TAB: ACTUALES / DIAGNÓSTICO ── */}
+            {tab==="current"&&<>
+              {isInv&&notifs.length===0&&<div style={{textAlign:"center",padding:"40px 20px"}}>
+                <div style={{color:"rgba(255,255,255,0.5)",fontSize:12,fontWeight:400,lineHeight:1.6,fontFamily:"'Montserrat',sans-serif"}}>Sin artículos críticos detectados en el inventario actual.</div>
+              </div>}
+              {isInv&&notifs.length>0&&(()=>{
+                const byTag={};
+                notifs.forEach(n=>{if(!byTag[n.tag])byTag[n.tag]=[];byTag[n.tag].push(n);});
+                return Object.entries(byTag).map(([tag,items],ti)=>{
+                  const tc=TAG_COLORS[tag]||{c:"#9CA3AF",bg:"rgba(156,163,175,0.12)"};
+                  return<div key={tag} style={{marginTop:ti>0?20:0}}>
+                    <SectionHeader label={tag} count={items.length} color={tc.bg} border={tc.c}/>
+                    {items.slice(0,30).map((n,i)=><div key={i} style={{background:"rgba(255,255,255,0.04)",border:"1px solid rgba(255,255,255,0.08)",borderLeft:"3px solid "+tc.c,borderRadius:8,padding:"10px 12px",marginBottom:8}}>
+                      <div style={{fontSize:12,fontWeight:700,color:"#F1F5F9",marginBottom:3}}>{n.name}</div>
+                      <div style={{fontSize:10,color:"rgba(255,255,255,0.4)",marginBottom:4}}>Rango: {n.range} · {n.dias!==undefined?Math.round(n.dias)+" días":"—"}</div>
+                      {n.tactic&&<div style={{fontSize:10,color:"rgba(255,255,255,0.55)",lineHeight:1.4}}>{n.tactic}</div>}
+                    </div>)}
+                    {items.length>30&&<div style={{fontSize:10,color:"rgba(255,255,255,0.3)",textAlign:"center",padding:"6px 0"}}>+{items.length-30} artículos más</div>}
+                  </div>;
+                });
+              })()}
+              {!isInv&&retroactiveAdds.length>0&&(()=>{
+                // Agrupar por codigoSap+cliente para mostrar todas las fechas juntas
+                const groups={};
+                retroactiveAdds.forEach(a=>{
+                  const key=a.codigoSap+"|"+a.cliente;
+                  if(!groups[key])groups[key]={codigoSap:a.codigoSap,cliente:a.cliente,nombreCliente:a.nombreCliente,fechaArchivo:a.fechaArchivo,diasRetraso:a.diasRetraso,detectedAt:a.detectedAt,fechas:[]};
+                  groups[key].fechas.push({fecha:a.fechaVenta,nombreArchivo:a.nombreArchivo,unidades:a.unidades});
+                });
+                const groupList=Object.values(groups);
+                return<>
+                  <SectionHeader label="Artículos Añadidos Retroactivamente" count={retroactiveAdds.length} color="rgba(251,191,36,0.1)" border="#FBBF24"/>
+                  <div style={{fontSize:10,color:"rgba(255,255,255,0.3)",marginBottom:10,lineHeight:1.5}}>Artículos que no estaban en la carga anterior y fueron añadidos para fechas históricas ya registradas.</div>
+                  {groupList.slice(0,50).map((g,i)=>{
+                    const isSeen=soSeenSet&&g.fechas.every(f=>soSeenSet.has("add|"+g.cliente+"|"+g.codigoSap+"|"+f.fecha));
+                    const MOS=["","ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+                    const fmtFV=f=>{const p=f.split("-");return p[2]+" "+MOS[parseInt(p[1])||0];};
+                    return<div key={i} style={{background:"rgba(251,191,36,0.05)",border:"1px solid rgba(251,191,36,"+(isSeen?"0.12":"0.3")+")",borderLeft:"3px solid "+(isSeen?"rgba(251,191,36,0.2)":"#FBBF24"),borderRadius:8,padding:"10px 12px",marginBottom:8,opacity:isSeen?0.6:1}}>
+                      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:6}}>
+                        <div style={{flex:1,minWidth:0}}>
+                          <div style={{fontSize:11,fontWeight:700,color:"#F1F5F9",marginBottom:1}}>{g.codigoSap}</div>
+                          <div style={{fontSize:10,color:"rgba(255,255,255,0.5)"}}>{g.nombreCliente||g.cliente}</div>
+                        </div>
+                        <div style={{flexShrink:0,marginLeft:10,textAlign:"right"}}>
+                          <div style={{fontSize:9,color:"rgba(255,255,255,0.3)"}}>Cargado</div>
+                          <div style={{fontSize:10,fontWeight:600,color:"#FBBF24"}}>{g.fechaArchivo}</div>
+                          {g.diasRetraso!=null&&<div style={{fontSize:9,color:"rgba(255,255,255,0.3)"}}>+{g.diasRetraso}d de retraso</div>}
+                        </div>
+                      </div>
+                      <div style={{display:"flex",gap:4,flexWrap:"wrap",marginBottom:4}}>
+                        {g.fechas.map((f,j)=><span key={j} style={{fontSize:9,background:"rgba(251,191,36,0.12)",color:"#FBBF24",borderRadius:5,padding:"2px 8px",border:"1px solid rgba(251,191,36,0.25)"}} title={"Archivo: "+f.nombreArchivo+" · "+f.unidades+" uds"}>{fmtFV(f.fecha)}</span>)}
+                      </div>
+                      {g.fechas[0]?.nombreArchivo&&<div style={{fontSize:9,color:"rgba(255,255,255,0.2)"}}>Archivo: {g.fechas[0].nombreArchivo}{g.fechas.length>1?"  y otros":""}</div>}
+                    </div>;
+                  })}
+                  {groupList.length>50&&<div style={{fontSize:9,color:"rgba(255,255,255,0.25)",textAlign:"center",padding:"6px 0"}}>+{groupList.length-50} artículos más</div>}
+                  <div style={{height:16}}/>
+                </>;
+              })()}
+              {!isInv&&corrections.length>0&&<>
+                <SectionHeader label="Correcciones Retroactivas" count={corrections.length} color="rgba(239,68,68,0.12)" border="#F87171"/>
+                <div style={{fontSize:10,color:"rgba(255,255,255,0.3)",marginBottom:10,lineHeight:1.5}}>El proveedor modificó cantidades ya reportadas en cargas anteriores.</div>
+                {corrections.map((c,i)=>{
+                  const isSeen=soSeenSet&&soSeenSet.has("corr|"+c.cliente+"|"+c.codigoSap+"|"+c.fecha);
+                  const isPos=c.delta>0;
+                  return<div key={i} style={{background:"rgba(239,68,68,0.07)",border:"1px solid rgba(239,68,68,"+(isSeen?"0.15":"0.35")+")",borderLeft:"3px solid "+(isSeen?"rgba(239,68,68,0.3)":"#F87171"),borderRadius:8,padding:"10px 12px",marginBottom:8,opacity:isSeen?0.65:1}}>
+                    <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:6}}>
+                      <div style={{flex:1,minWidth:0}}>
+                        <div style={{fontSize:11,fontWeight:700,color:"#F1F5F9",marginBottom:1}}>{c.codigoSap}</div>
+                        <div style={{fontSize:10,color:"rgba(255,255,255,0.4)"}}>{c.cliente}</div>
+                      </div>
+                      <div style={{flexShrink:0,marginLeft:10,textAlign:"right"}}>
+                        <span style={{fontSize:11,fontWeight:800,color:isPos?"#34D399":"#F87171"}}>{isPos?"+":""}{c.delta} uds</span>
+                      </div>
+                    </div>
+                    <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
+                      <span style={{fontSize:9,color:"rgba(255,255,255,0.35)",background:"rgba(255,255,255,0.05)",borderRadius:5,padding:"2px 7px"}}>{c.fecha}</span>
+                      <span style={{fontSize:9,color:"rgba(255,255,255,0.35)"}}>{c.old} → {c.new}</span>
+                      <span style={{fontSize:9,color:"rgba(255,255,255,0.25)",marginLeft:"auto"}}>{c.detectedAt}</span>
+                    </div>
+                  </div>;
+                })}
+                <div style={{height:16}}/>
+              </>}
+              {!isInv&&!hasData&&corrections.length===0&&<div style={{textAlign:"center",padding:"40px 20px"}}>
+                <div style={{color:"rgba(255,255,255,0.5)",fontSize:12,fontWeight:400,lineHeight:1.6,fontFamily:"'Montserrat',sans-serif"}}>Selecciona un período con período anterior para ver notificaciones de crecimiento.</div>
+              </div>}
+              {!isInv&&hasData&&notifs.length===0&&corrections.length===0&&<div style={{textAlign:"center",padding:"40px 20px"}}>
+                <div style={{color:"rgba(255,255,255,0.5)",fontSize:12,fontWeight:400,lineHeight:1.6,fontFamily:"'Montserrat',sans-serif"}}>No hay submarcas ni subcategorías que superen el crecimiento de su padre en este período.</div>
+              </div>}
+              {!isInv&&hasData&&submarcaNotifs.length>0&&<>
+                <SectionHeader label="Submarcas → Marcas" count={submarcaNotifs.length} color="rgba(139,92,246,0.15)" border="#A78BFA"/>
+                <div style={{fontSize:10,color:"rgba(255,255,255,0.3)",marginBottom:10,lineHeight:1.5}}>Submarcas cuyo crecimiento supera al de su marca padre.</div>
+                {submarcaNotifs.map((n,i)=><NotifCard key={i} n={n} isHistory={false}/>)}
+              </>}
+              {!isInv&&hasData&&subcatNotifs.length>0&&<>
+                <div style={{marginTop:submarcaNotifs.length>0?20:0}}/>
+                <SectionHeader label="Subcategorías → Categorías" count={subcatNotifs.length} color="rgba(245,158,11,0.15)" border="#FBBF24"/>
+                <div style={{fontSize:10,color:"rgba(255,255,255,0.3)",marginBottom:10,lineHeight:1.5}}>Subcategorías cuyo crecimiento supera al de su categoría padre.</div>
+                {subcatNotifs.map((n,i)=><NotifCard key={i} n={n} isHistory={false}/>)}
+              </>}
+            </>}
+
+            {/* ── TAB: HISTORIAL ── */}
+            {tab==="history"&&<>
+              {notifHistory.length===0&&<div style={{textAlign:"center",padding:"40px 20px"}}>
+                <div style={{color:"rgba(255,255,255,0.5)",fontSize:12,fontWeight:400,lineHeight:1.6,fontFamily:"'Montserrat',sans-serif"}}>El historial se llena automáticamente cada vez que se detectan alertas al cargar la página.</div>
+              </div>}
+              {histSubM.length>0&&<>
+                <SectionHeader label="Submarcas" count={histSubM.length} color="rgba(139,92,246,0.15)" border="#A78BFA"/>
+                {histSubM.map((n,i)=><NotifCard key={i} n={n} isHistory={true}/>)}
+              </>}
+              {histSubC.length>0&&<>
+                <div style={{marginTop:histSubM.length>0?20:0}}/>
+                <SectionHeader label="Subcategorías" count={histSubC.length} color="rgba(245,158,11,0.15)" border="#FBBF24"/>
+                {histSubC.map((n,i)=><NotifCard key={i} n={n} isHistory={true}/>)}
+              </>}
+            </>}
+          </div>
+
+          {/* Footer */}
+          <div style={{padding:"12px 22px",borderTop:"1px solid rgba(255,255,255,0.06)",flexShrink:0,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+            <div style={{fontSize:10,color:"rgba(255,255,255,0.25)",lineHeight:1.5}}>{isInv?"Inventarios · Foto actual":"Período actual vs anterior"}<br/>{isInv?"Artículos críticos por diagnóstico":sectionMode==="so"?"Ventas Unidades · Sell OUT":"Full Price · Sell IN"}</div>
+            {!isInv&&tab==="history"&&notifHistory.length>0&&<button onClick={onClearHistory} style={{background:"rgba(239,68,68,0.08)",border:"1px solid rgba(239,68,68,0.25)",borderRadius:8,padding:"6px 12px",fontSize:11,fontWeight:700,color:"#F87171",cursor:"pointer",fontFamily:"'Montserrat',sans-serif"}}>Limpiar historial</button>}
+          </div>
+        </div>
+      </>;
+    }
+

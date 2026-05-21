@@ -1,0 +1,299 @@
+    const { useState, useMemo, useRef, useEffect, useCallback } = React;
+
+    const PI=Math.PI;
+    const LOGO_URL="assets/Norjal Negro.png";
+    const IMGS={"Refresco Cola 600ml":"https://images.unsplash.com/photo-1629203851122-3726ecdf080e?w=100&h=100&fit=crop","Agua Natural 1L":"https://images.unsplash.com/photo-1560023907-5f339617ea30?w=100&h=100&fit=crop","Papas Clasicas 150g":"https://images.unsplash.com/photo-1566478989037-eec170784d0b?w=100&h=100&fit=crop","Leche Entera 1L":"https://images.unsplash.com/photo-1563636619-e9143da7973b?w=100&h=100&fit=crop","Yogurt Natural 1kg":"https://images.unsplash.com/photo-1488477181946-6428a0291777?w=100&h=100&fit=crop","Galletas Choco 200g":"https://images.unsplash.com/photo-1558961363-fa8fdf82db35?w=100&h=100&fit=crop","Detergente Liq 1L":"https://images.unsplash.com/photo-1585441695325-21557ef83e68?w=100&h=100&fit=crop","Jugo Naranja 500ml":"https://images.unsplash.com/photo-1621506289937-a8e4df240d0b?w=100&h=100&fit=crop","Salsa Habanero 90ml":"https://images.unsplash.com/photo-1472476443507-c7a5948772fc?w=100&h=100&fit=crop","Cereal Fibra 200g":"https://images.unsplash.com/photo-1517456793572-1d8efd6dc135?w=100&h=100&fit=crop"};
+    const ITEMS=Object.keys(IMGS);
+    const ICAT={"Refresco Cola 600ml":"Bebidas","Agua Natural 1L":"Bebidas","Jugo Naranja 500ml":"Bebidas","Papas Clasicas 150g":"Snacks","Galletas Choco 200g":"Snacks","Leche Entera 1L":"Lacteos","Yogurt Natural 1kg":"Lacteos","Detergente Liq 1L":"Limpieza","Salsa Habanero 90ml":"Snacks","Cereal Fibra 200g":"Snacks"};
+    const ISUB={"Refresco Cola 600ml":"Refrescos","Agua Natural 1L":"Agua","Jugo Naranja 500ml":"Jugos","Papas Clasicas 150g":"Papas","Galletas Choco 200g":"Galletas","Leche Entera 1L":"Leche","Yogurt Natural 1kg":"Yogurt","Detergente Liq 1L":"Detergente","Salsa Habanero 90ml":"Papas","Cereal Fibra 200g":"Galletas"};
+    const CLS=["Dist Norte","Com Sur","Grp Pacifico","Cadena Central","May Express","Retail Pon","Super Abastos","Mega Dist"];
+    const KMS=["Carlos Mendoza","Ana Garcia","Roberto Diaz","Laura Sanchez","Miguel Torres"];
+    const CK={};CLS.forEach((c,i)=>CK[c]=KMS[i%KMS.length]);
+    const rng=s=>{let x=Math.sin(s*9301+49297)*49297;return x-Math.floor(x);};
+    const CC={Bebidas:"#6C2BD9",Snacks:"#F59E0B",Lacteos:"#10B981",Limpieza:"#EF4444"};
+    const SC={Refrescos:"#8B5CF6",Jugos:"#A78BFA",Agua:"#C4B5FD",Papas:"#FBBF24",Galletas:"#F87171",Leche:"#34D399",Yogurt:"#6EE7B7",Detergente:"#FB923C"};
+    const CHANNELS=["Moderno","Tradicional","Exportación"];
+    const BUSINESSES=["Alimentos","Bebidas","Cuidado Personal","Limpieza"];
+    const GIROS=["Abarrotes","Farmacia","Tienda Depto","Convenience","Club"];
+    const MARCAS=["Marca A","Marca B","Marca C"];
+    const SUBMARCAS=["Sub 1","Sub 2","Sub 3"];
+    const PROD_STATUS=["Línea","Nuevo"];
+
+    const ICODES={};ITEMS.forEach((it,i)=>ICODES[it]="SKU-"+String(1001+i));
+
+    /* ======= CONFIGURACIÓN GLOBAL ======= */
+    const CONFIG={
+      showBot:       false,   // false → oculta el chat assistant
+      showMonthly:   true,    // false → oculta granularidad Mensual
+      showQuarterly: true,    // false → oculta granularidad Trimestral
+    };
+
+    /* DATA cargada desde API */
+    const _fmt=new Intl.NumberFormat("es-MX",{minimumFractionDigits:0,maximumFractionDigits:0});
+    const F$=v=>(v<0?"-$":"$")+_fmt.format(Math.abs(Math.round(v)));
+    const FN=v=>_fmt.format(Math.round(v));
+    const FP=v=>(v*100).toFixed(1)+"%";
+    const MO=["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
+    const MOF=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+    const DOW_SHORT=["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"];
+    const DOW_FULL=["Lunes","Martes","Miércoles","Jueves","Viernes","Sábado","Domingo"];
+    const getDowIdx=r=>(new Date(r.Ano,r.Mes-1,r.Dia).getDay()+6)%7;
+    const getWomIdx=r=>Math.min(5,Math.floor((r.Dia-1)/7)+1);
+    const TH={
+      light:{
+        bg:"#ECEDF7",
+        cd:"rgba(255,255,255,0.97)",
+        tx:"#0C0E1D",
+        t2:"#4A5070",
+        t3:"#8A93B8",
+        bd:"rgba(170,178,215,0.52)",
+        ac:"#EA580C",
+        a2:"#F97316",
+        po:"#047857",
+        ne:"#B91C1C",
+        l1:"#EA580C",
+        f1:"rgba(234,88,12,0.09)",
+        l2:"#B45309",
+        f2:"rgba(180,83,9,0.07)",
+        hL:"rgba(234,88,12,0.08)",
+        hH:"#EA580C",
+        bs:"rgba(234,88,12,0.08)",
+        sh:"0 1px 2px rgba(12,14,29,0.04), 0 4px 20px rgba(234,88,12,0.07), 0 8px 32px rgba(12,14,29,0.03)",
+        tb:"#0C0E1D",tt:"#FFF",
+        db:"rgba(255,255,255,0.97)",
+        dd:"rgba(170,178,215,0.48)",
+        fa:"#EA580C",
+        nb:"rgba(255,255,255,0.97)",
+        bf:"none",
+      },
+      dark:{
+        bg:"#080809",
+        cd:"#0f0f11",
+        tx:"#ffffff",
+        t2:"rgba(255,255,255,0.7)",
+        t3:"rgba(255,255,255,0.45)",
+        bd:"rgba(255,255,255,0.06)",
+        ac:"#FF8A1F",
+        a2:"#E94A0E",
+        po:"#4ade80",
+        ne:"#f87171",
+        l1:"#FF8A1F",
+        f1:"rgba(255,138,31,0.10)",
+        l2:"#E94A0E",
+        f2:"rgba(255,138,31,0.06)",
+        hL:"rgba(255,138,31,0.08)",
+        hH:"#FF8A1F",
+        bs:"rgba(255,255,255,0.06)",
+        sh:"0 1px 40px rgba(0,0,0,0.4)",
+        tb:"#ffffff",tt:"#080809",
+        db:"#0f0f11",
+        dd:"rgba(255,255,255,0.06)",
+        fa:"#FF8A1F",
+        nb:"#060607",
+        bf:"none",
+      },
+    };
+
+    const INIT_F={Cat:null,Sub:null,Card:null,KAM:null,Item:null,Dia:null,Dow:null,Wom:null,Canal:null,Negocio:null,Giro:null,Marca:null,Submarca:null,ProdStatus:null,Ciudad:null};
+    const INIT_TI={gran:"week",curKey:null,prevKey:null,rangeMode:false};
+    const getPK=(r,g)=>g==="year"?r.Ano:g==="month"?r.Ano*100+r.Mes:g==="quarter"?r.Ano*10+Math.ceil(r.Mes/3):g==="day"?r.Ano*10000+r.Mes*100+(r.Dia||1):r.Ano*100+r.Sem;
+    const fmtPK=(k,g)=>{if(k===null||k===undefined)return"—";if(g==="year")return String(k);if(g==="month"){const m=k%100,y=Math.floor(k/100);return(MOF[m-1]||"Mes "+m)+" "+y;}if(g==="quarter"){const q=k%10,y=Math.floor(k/10);return"Q"+q+" "+y;}if(g==="day"){const dd=k%100,m=Math.floor(k/100)%100,y=Math.floor(k/10000);return dd+" "+(MOF[m-1]||"Mes "+m)+" "+y;}const s=k%100,y=Math.floor(k/100);return"Sem "+s+", "+y;};
+    const filterTiCur=(data,gran,curKey,prevKey,rangeMode,fallback)=>{if(rangeMode&&curKey&&prevKey){const lo=Math.min(curKey,prevKey),hi=Math.max(curKey,prevKey);return data.filter(r=>{const pk=getPK(r,gran);return pk>=lo&&pk<=hi;});}return curKey!==null?data.filter(r=>getPK(r,gran)===curKey):(fallback!==undefined?fallback:[]);};
+    const filterTiPrev=(data,gran,curKey,prevKey,rangeMode)=>{if(rangeMode&&curKey&&prevKey){const lo=Math.min(curKey,prevKey),hi=Math.max(curKey,prevKey);const shiftYr=k=>gran==="year"?k-1:gran==="quarter"?(Math.floor(k/10)-1)*10+(k%10):(Math.floor(k/100)-1)*100+(k%100);return data.filter(r=>{const pk=getPK(r,gran);return pk>=shiftYr(lo)&&pk<=shiftYr(hi);});}return prevKey!==null?data.filter(r=>getPK(r,gran)===prevKey):[];};
+    const GEO_MEX_PATH="M39,19 L71,16 L135,35 L179,35 L206,28 L235,65 L287,54 L313,82 L342,98 L350,107 L355,130 L344,153 L351,170 L372,193 L397,206 L426,200 L461,185 L508,164 L520,167 L509,202 L496,202 L482,235 L461,242 L434,241 L405,231 L366,239 L358,234 L312,224 L281,213 L251,206 L227,188 L224,176 L208,141 L166,117 L158,88 L136,64 L95,45 L74,25 Z";
+    const GEO_BAJA_PATH="M39,19 L31,52 L47,78 L63,98 L79,111 L111,117 L143,130 L160,145 L154,130 L138,98 L119,78 L87,48 L74,26 L71,19 Z";
+    const GEO_CITIES_LL={"ciudad de mexico":[-99.1,19.4],"mexico":[-99.1,19.4],"df":[-99.1,19.4],"cdmx":[-99.1,19.4],"guadalajara":[-103.3,20.7],"monterrey":[-100.3,25.7],"puebla":[-98.2,19.0],"tijuana":[-117.1,32.5],"leon":[-101.7,21.1],"ciudad juarez":[-106.5,31.7],"zapopan":[-103.4,20.7],"merida":[-89.6,20.9],"cancun":[-86.8,21.2],"torreon":[-103.4,25.5],"san luis potosi":[-101.0,22.2],"hermosillo":[-110.9,29.1],"culiacan":[-107.4,24.8],"aguascalientes":[-102.3,21.9],"morelia":[-101.2,19.7],"queretaro":[-100.4,20.6],"mexicali":[-115.5,32.6],"chihuahua":[-106.1,28.6],"veracruz":[-96.1,19.2],"acapulco":[-99.9,16.9],"durango":[-104.7,24.0],"mazatlan":[-106.4,23.2],"tampico":[-97.9,22.3],"saltillo":[-101.0,25.4],"toluca":[-99.7,19.3],"manzanillo":[-104.3,19.1],"oaxaca":[-96.7,17.1],"tuxtla gutierrez":[-93.1,16.8],"tepic":[-104.9,21.5],"villahermosa":[-92.9,17.9],"ensenada":[-116.6,31.9],"los mochis":[-109.1,25.8],"la paz":[-110.3,24.1],"campeche":[-90.5,19.8],"colima":[-103.7,19.2],"zacatecas":[-102.6,22.8],"pachuca":[-98.7,20.1],"cuernavaca":[-99.2,18.9],"xalapa":[-96.9,19.5],"celaya":[-100.8,20.5],"irapuato":[-101.4,20.7],"ciudad obregon":[-109.9,27.5],"nogales":[-110.9,31.3],"uruapan":[-102.1,19.4],"chetumal":[-88.3,18.5],"playa del carmen":[-87.1,20.6],"coatzacoalcos":[-94.5,18.2],"poza rica":[-97.5,20.5],"navojoa":[-109.4,27.1],"guaymas":[-110.9,27.9],"nuevo laredo":[-99.5,27.5],"matamoros":[-97.5,25.8],"reynosa":[-98.3,26.1],"piedras negras":[-100.5,28.7],"monclova":[-101.4,26.9],"guadalupe":[-100.2,25.7],"apodaca":[-100.2,25.8],"tlaquepaque":[-103.4,20.6],"tonala":[-103.2,20.6],"puerto vallarta":[-105.2,20.6],"ciudad victoria":[-99.1,23.7],"fresnillo":[-102.9,23.2],"silao":[-101.5,20.9],"guanajuato":[-101.3,21.0],"tuxtepec":[-96.1,18.1],"tehuacan":[-97.4,18.5],"orizaba":[-97.1,18.8],"cordoba":[-94.9,18.9],"tapachula":[-92.3,14.9],"lazaro cardenas":[-102.2,18.0],"ciudad del carmen":[-91.8,18.7],"delicias":[-105.5,28.2],"san nicolas":[-100.3,25.7]};
+
+    /* ============ NAV SIDEBAR ============ */
+    const NAV=[
+      {id:"sell-in",label:"Sell IN",svg:<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>},
+      {id:"sell-out",label:"Sell OUT",svg:<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12V7H5a2 2 0 010-4h14v4"/><path d="M3 5v14a2 2 0 002 2h16v-5"/><path d="M18 12a2 2 0 000 4h4v-4h-4z"/></svg>},
+      {id:"inventarios",label:"Inventarios",svg:<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v16"/></svg>},
+      {id:"budget",label:"Budget",svg:<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>},
+      {id:"control",label:"Control",svg:<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>},
+    ];
+
+    function NavSidebar({section,setSection,mode,collapsed,setCollapsed}){
+      const auth=(()=>{try{return JSON.parse(sessionStorage.getItem("auth_account")||"null");}catch{return null;}})();
+      const dk=mode==="dark";
+      const navBg=dk?"#060607":"linear-gradient(180deg,#08091A 0%,#060912 60%,#080B1E 100%)";
+      const navBr=dk?"1px solid rgba(255,255,255,0.05)":"1px solid rgba(124,58,237,0.1)";
+      const logoBr=dk?"1.5px solid rgba(255,138,31,0.4)":"1.5px solid rgba(234,88,12,0.35)";
+      const logoSh=dk?"none":"0 0 18px rgba(234,88,12,0.25), inset 0 1px 0 rgba(255,255,255,0.08)";
+      const itemBgA=dk?"transparent":"rgba(234,88,12,0.12)";
+      const itemBdA=dk?"1px solid transparent":"1px solid rgba(234,88,12,0.35)";
+      const itemShA=dk?"none":"0 0 20px rgba(234,88,12,0.18), inset 0 1px 0 rgba(255,255,255,0.07)";
+      const itemClA=dk?"#FF8A1F":"#EA580C";
+      const itemClI=dk?"rgba(255,255,255,0.3)":"rgba(255,255,255,0.35)";
+
+      const [winW,setWinW]=React.useState(window.innerWidth);
+      React.useEffect(()=>{
+        const h=()=>setWinW(window.innerWidth);
+        window.addEventListener("resize",h);
+        return()=>window.removeEventListener("resize",h);
+      },[]);
+      const isMobile=winW<=768;
+
+      // Bloqueo de scroll en mobile cuando nav está abierto
+      React.useEffect(()=>{
+        if(isMobile&&!collapsed){document.body.style.overflow="hidden";}
+        else{document.body.style.overflow="";}
+        return()=>{document.body.style.overflow="";};
+      },[isMobile,collapsed]);
+
+      // En desktop y mobile: collapsed=true → menú oculto por completo
+      // En mobile abierto: ocupa toda la pantalla; en desktop: mantiene 220px
+      const W=isMobile?"100vw":220;
+      const navTransform=collapsed?"translateX(-100%)":"translateX(0)";
+      const showIconMode=false;
+
+      return <>
+        {isMobile&&!collapsed&&<div onClick={()=>setCollapsed(true)} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.7)",zIndex:199,backdropFilter:"blur(2px)"}}/>}
+        <div style={{width:W,bottom:0,background:navBg,display:"flex",flexDirection:"column",alignItems:showIconMode?"center":"stretch",paddingTop:8,gap:2,position:"fixed",left:0,top:0,zIndex:200,borderRight:navBr,transition:"width 0.25s cubic-bezier(0.4,0,0.2,1), transform 0.3s cubic-bezier(0.4,0,0.2,1)",overflow:"hidden",transform:navTransform}}>
+          <div style={{display:"flex",alignItems:"center",gap:10,justifyContent:showIconMode?"center":"space-between",padding:showIconMode?"0":"0 14px",marginBottom:8,flexShrink:0}}>
+            <div style={{display:"flex",alignItems:"center",gap:10}}>
+              <div style={{width:44,height:44,borderRadius:12,overflow:"hidden",border:logoBr,flexShrink:0,boxShadow:logoSh}}>
+                <img src={LOGO_URL} alt="Norjal" style={{width:"100%",height:"100%",objectFit:"contain",filter:"brightness(0) invert(1)"}} onError={e=>{e.target.style.display="none";}}/>
+              </div>
+              {!showIconMode&&<span style={{fontSize:11,fontWeight:700,color:"rgba(255,255,255,0.7)",letterSpacing:"0.12em",textTransform:"uppercase",whiteSpace:"nowrap"}}>Norjal</span>}
+            </div>
+            {isMobile&&!collapsed&&<button onClick={()=>setCollapsed(true)} aria-label="Cerrar navegación" title="Cerrar navegación" style={{background:"rgba(255,255,255,0.06)",border:"1px solid rgba(255,255,255,0.1)",borderRadius:8,width:32,height:32,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",color:"rgba(255,255,255,0.5)",fontSize:18,fontFamily:"sans-serif",flexShrink:0,marginRight:8}}>&times;</button>}
+          </div>
+          {NAV.map(s=>{const a=s.id===section;return <div key={s.id} className="nav-item" onClick={()=>{setSection(s.id);if(isMobile)setCollapsed(true);}} style={{...(showIconMode?{width:54}:{margin:"0 8px"}),padding:showIconMode?"10px 0":"10px 12px",display:"flex",flexDirection:showIconMode?"column":"row",alignItems:"center",gap:showIconMode?4:10,cursor:"pointer",borderRadius:12,background:dk?(a?"rgba(255,138,31,0.06)":"transparent"):a?itemBgA:"transparent",borderTop:dk?(a?"1px solid rgba(255,138,31,0.18)":"1px solid transparent"):a?itemBdA:"1px solid transparent",borderRight:dk?(a?"1px solid rgba(255,138,31,0.18)":"1px solid transparent"):a?itemBdA:"1px solid transparent",borderBottom:dk?(a?"1px solid rgba(255,138,31,0.18)":"1px solid transparent"):a?itemBdA:"1px solid transparent",borderLeft:dk&&a&&showIconMode?"2px solid #FF8A1F":(dk?(a?"1px solid rgba(255,138,31,0.18)":"1px solid transparent"):a?itemBdA:"1px solid transparent"),boxShadow:a?itemShA:"none",color:a?itemClA:itemClI,transition:"background 0.2s ease,color 0.2s ease,border-color 0.2s ease"}}><div style={{opacity:a?1:0.65,flexShrink:0}}>{s.svg}</div><span style={{fontSize:showIconMode?7.5:12,fontWeight:showIconMode?400:(a?700:400),textTransform:showIconMode?"uppercase":"none",letterSpacing:showIconMode?0.8:0.4,textAlign:showIconMode?"center":"left",lineHeight:showIconMode?1.2:1,whiteSpace:"nowrap"}}>{s.label}</span></div>;})}
+          <div style={{flex:1}}/>
+          {!isMobile&&<button onClick={()=>setCollapsed(c=>!c)} style={{...(showIconMode?{width:54,alignSelf:"center"}:{marginLeft:8,marginRight:8}),padding:"8px 10px",display:"flex",alignItems:"center",justifyContent:showIconMode?"center":"flex-start",gap:8,background:"transparent",border:"1px solid rgba(255,255,255,0.06)",borderRadius:10,color:"rgba(255,255,255,0.28)",cursor:"pointer",fontFamily:"'Montserrat',sans-serif",fontSize:10,marginBottom:6,flexShrink:0,letterSpacing:0.4,transition:"color 0.2s ease"}}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points={showIconMode?"9 18 15 12 9 6":"15 18 9 12 15 6"}/></svg>
+            {!showIconMode&&<span>Ocultar menú</span>}
+          </button>}
+          <div style={{padding:"10px 14px 8px",borderTop:"1px solid rgba(255,255,255,0.06)",display:"flex",alignItems:"center",gap:8,marginTop:4}}>
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{flexShrink:0}}><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.58-7 8-7s8 3 8 7"/></svg>
+            {!showIconMode&&<div style={{flex:1,overflow:"hidden"}}>
+              <div style={{fontSize:11,fontWeight:600,color:"rgba(255,255,255,0.7)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{auth?.name||"Usuario"}</div>
+              <div style={{fontSize:9,color:"rgba(255,255,255,0.3)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",textTransform:"uppercase",letterSpacing:"0.05em"}}>{auth?.puesto||""}</div>
+            </div>}
+            <button onClick={()=>{sessionStorage.removeItem("auth_account");window.location.replace("/login");}} title="Cerrar sesión" style={{background:"transparent",border:"1px solid rgba(248,113,113,0.2)",borderRadius:8,width:30,height:30,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",color:"rgba(248,113,113,0.6)",flexShrink:0,padding:0,transition:"all 0.2s"}} onMouseEnter={e=>{e.currentTarget.style.color="#f87171";e.currentTarget.style.borderColor="rgba(248,113,113,0.5)";e.currentTarget.style.background="rgba(248,113,113,0.08)";}} onMouseLeave={e=>{e.currentTarget.style.color="rgba(248,113,113,0.6)";e.currentTarget.style.borderColor="rgba(248,113,113,0.2)";e.currentTarget.style.background="transparent";}}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            </button>
+          </div>
+          <div style={{fontSize:7.5,color:"rgba(255,255,255,0.12)",marginBottom:12,letterSpacing:0.5,fontWeight:300,textAlign:"center"}}>v2.0</div>
+        </div>
+      </>;
+    }
+
+    /* ============ FILTER SELECT ============ */
+    function FS({label,value,options,onChange,renderOpt}){
+      return <div style={{marginBottom:14}}>
+        <label style={{fontSize:10,fontWeight:400,color:"rgba(255,255,255,0.45)",marginBottom:5,display:"block",textTransform:"uppercase",letterSpacing:"0.1em"}}>{label}</label>
+        <select className="filter-select" value={value||""} onChange={e=>onChange(e.target.value||null)} style={{background:"#0f0f11",border:"1px solid rgba(255,255,255,0.08)",color:value?"rgba(255,255,255,0.85)":"rgba(255,255,255,0.3)"}}>
+          <option value="">Todas</option>
+          {options.map(o=><option key={renderOpt?renderOpt(o):o} value={renderOpt?renderOpt(o):o}>{renderOpt?renderOpt(o):o}</option>)}
+        </select>
+      </div>;
+    }
+
+    /* ============ FILTER SIDEBAR ============ */
+    function FilterSidebar({open,onClose,f,sf,d,filters,ti,setTi,tiPeriods}){
+      const ref=useRef(null);
+      const closeCb=useCallback(()=>onClose(),[onClose]);
+      const [selYr,setSelYr]=useState(null);
+
+      useEffect(()=>{
+        if(!open)return;
+        const h=e=>{if(ref.current&&!ref.current.contains(e.target))closeCb();};
+        const t=setTimeout(()=>document.addEventListener("mousedown",h),80);
+        return()=>{clearTimeout(t);document.removeEventListener("mousedown",h);};
+      },[open,closeCb]);
+      useEffect(()=>{setSelYr(null);},[ti.gran]);
+      useEffect(()=>{
+        if(open)document.body.style.overflow="hidden";
+        else document.body.style.overflow="";
+        return()=>{document.body.style.overflow="";};
+      },[open]);
+
+      const gran=ti.gran;
+      const pkYr=pk=>gran==="year"?pk:gran==="quarter"?Math.floor(pk/10):Math.floor(pk/100);
+      const allYears=[...new Set((tiPeriods||[]).map(pkYr))].sort((a,b)=>a-b);
+      const effYr=selYr!==null?selYr:(ti.curKey!==null?pkYr(ti.curKey):(allYears[allYears.length-1]||null));
+      const subPKs=effYr!==null?(tiPeriods||[]).filter(pk=>pkYr(pk)===effYr):[];
+      const subLabel=gran==="month"?"Mes":gran==="quarter"?"Trimestre":gran==="week"?"Semana":null;
+      const subFmt=pk=>gran==="month"?(MOF[(pk%100)-1]||"Mes "+(pk%100)):gran==="quarter"?"Q"+(pk%10):"Semana "+(pk%100);
+      const curSubVal=ti.curKey!==null&&effYr!==null&&pkYr(ti.curKey)===effYr?ti.curKey:"";
+      const pickPK=pk=>{const idx=(tiPeriods||[]).indexOf(pk);setTi(p=>({...p,curKey:pk,prevKey:idx>0?tiPeriods[idx-1]:null}));};
+      const pickYear=yr=>{const ny=yr?+yr:null;setSelYr(ny);if(gran==="year"&&ny){const idx=(tiPeriods||[]).indexOf(ny);setTi(p=>({...p,curKey:ny,prevKey:idx>0?tiPeriods[idx-1]:null}));}else if(!yr){setTi(p=>({...p,curKey:null,prevKey:null}));}};
+      const uv=key=>(filters&&filters[key])||[...new Set((d||[]).map(r=>r[key]).filter(Boolean))].sort();
+      const ac=Object.values(f).filter(v=>v!==null).length;
+
+      return <>
+        {open&&<div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.55)",zIndex:290}} onClick={closeCb}/>}
+        <div ref={ref} style={{position:"fixed",top:0,right:0,bottom:0,width:window.innerWidth<=768?"100vw":340,background:"#0a0a0c",borderLeft:"1px solid rgba(255,255,255,0.06)",zIndex:300,transform:open?"translateX(0)":"translateX(100%)",transition:"transform 0.3s cubic-bezier(0.4,0,0.2,1)",display:"flex",flexDirection:"column",boxShadow:open?"-2px 0 40px rgba(0,0,0,0.7)":"none"}}>
+          {/* Header */}
+          <div style={{padding:"20px 22px 16px",borderBottom:"1px solid rgba(255,255,255,0.06)",flexShrink:0}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}>
+              <div style={{display:"flex",alignItems:"center",gap:10}}>
+                <div style={{fontSize:16,fontWeight:300,letterSpacing:"0.06em",color:"#ffffff"}}>Filtros</div>
+                {ac>0&&<span style={{background:"rgba(255,138,31,0.15)",color:"#FF8A1F",borderRadius:10,padding:"2px 8px",fontSize:10,fontWeight:400,border:"1px solid rgba(255,138,31,0.25)",letterSpacing:"0.08em"}}>{ac} activos</span>}
+              </div>
+              <button onClick={closeCb} style={{background:"rgba(255,255,255,0.05)",border:"1px solid rgba(255,255,255,0.08)",borderRadius:8,width:32,height:32,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",color:"rgba(255,255,255,0.45)",fontSize:18,fontFamily:"sans-serif"}}>&times;</button>
+            </div>
+            <div style={{fontSize:11,fontWeight:300,color:"rgba(255,255,255,0.35)"}}>Selecciona filtros para explorar los datos</div>
+          </div>
+
+          {/* Body */}
+          <div className="sidebar-scroll" style={{flex:1,overflowY:"auto",padding:"18px 22px"}}>
+            {/* PERIODO */}
+            <div style={{marginBottom:20}}>
+              <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:14}}>
+                <div style={{background:"rgba(255,138,31,0.08)",borderRadius:6,padding:"5px 10px",fontSize:10,fontWeight:400,color:"#FF8A1F",letterSpacing:"0.1em",border:"1px solid rgba(255,138,31,0.2)",textTransform:"uppercase"}}>Período</div>
+                <div style={{flex:1,height:1,background:"rgba(255,255,255,0.06)"}}/>
+              </div>
+              <div style={{marginBottom:14}}>
+                <label style={{fontSize:10,fontWeight:400,color:"rgba(255,255,255,0.45)",marginBottom:5,display:"block",textTransform:"uppercase",letterSpacing:"0.1em"}}>Año</label>
+                <select className="filter-select" value={effYr||""} onChange={e=>pickYear(e.target.value)} style={{background:"#0f0f11",border:"1px solid rgba(255,255,255,0.08)",color:effYr?"rgba(255,255,255,0.85)":"rgba(255,255,255,0.3)"}}>
+                  <option value="">Todos</option>
+                  {allYears.map(y=><option key={y} value={y}>{y}</option>)}
+                </select>
+              </div>
+              {subLabel&&<div style={{marginBottom:14}}>
+                <label style={{fontSize:10,fontWeight:400,color:"rgba(255,255,255,0.45)",marginBottom:5,display:"block",textTransform:"uppercase",letterSpacing:"0.1em"}}>{subLabel}</label>
+                <select className="filter-select" value={curSubVal} onChange={e=>e.target.value?pickPK(+e.target.value):setTi(p=>({...p,curKey:null,prevKey:null}))} style={{background:"#0f0f11",border:"1px solid rgba(255,255,255,0.08)",color:curSubVal?"rgba(255,255,255,0.85)":"rgba(255,255,255,0.3)"}}>
+                  <option value="">Todos</option>
+                  {subPKs.map(pk=><option key={pk} value={pk}>{subFmt(pk)}</option>)}
+                </select>
+              </div>}
+            </div>
+            {/* CANAL - CADENA */}
+            <div style={{marginBottom:20}}>
+              <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:14}}>
+                <div style={{background:"rgba(255,138,31,0.08)",borderRadius:6,padding:"5px 10px",fontSize:10,fontWeight:400,color:"#FF8A1F",letterSpacing:"0.1em",border:"1px solid rgba(255,138,31,0.2)",textTransform:"uppercase"}}>Canal — Cadena</div>
+                <div style={{flex:1,height:1,background:"rgba(255,255,255,0.06)"}}/>
+              </div>
+              <FS label="Cliente" value={f.Card} options={uv("Card").filter(v=>v&&v!=="Sin informacion")} onChange={v=>sf(p=>({...p,Card:v}))}/>
+              <FS label="KAM" value={f.KAM} options={uv("KAM").filter(v=>v&&v!=="Sin informacion")} onChange={v=>sf(p=>({...p,KAM:v}))}/>
+              <FS label="Canal de Venta" value={f.Canal} options={uv("Canal").filter(v=>v&&v!=="Sin informacion")} onChange={v=>sf(p=>({...p,Canal:v}))}/>
+              <FS label="Negocio" value={f.Negocio} options={uv("Negocio").filter(v=>v&&v!=="Sin informacion")} onChange={v=>sf(p=>({...p,Negocio:v}))}/>
+              <FS label="Giro" value={f.Giro} options={uv("Giro").filter(v=>v&&v!=="Sin informacion")} onChange={v=>sf(p=>({...p,Giro:v}))}/>
+            </div>
+            {/* PRODUCTO - CATEGORIAS */}
+            <div style={{marginBottom:20}}>
+              <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:14}}>
+                <div style={{background:"rgba(255,138,31,0.08)",borderRadius:6,padding:"5px 10px",fontSize:10,fontWeight:400,color:"#FF8A1F",letterSpacing:"0.1em",border:"1px solid rgba(255,138,31,0.2)",textTransform:"uppercase"}}>Producto — Categorías</div>
+                <div style={{flex:1,height:1,background:"rgba(255,255,255,0.06)"}}/>
+              </div>
+              <FS label="Categoría" value={f.Cat} options={uv("Cat").filter(v=>v&&v!=="Sin informacion")} onChange={v=>sf(p=>({...p,Cat:v}))}/>
+              <FS label="Subcategoría" value={f.Sub} options={uv("Sub").filter(v=>v&&v!=="Sin informacion")} onChange={v=>sf(p=>({...p,Sub:v}))}/>
+              <FS label="Marca" value={f.Marca} options={uv("Marca").filter(v=>v&&v!=="Sin informacion")} onChange={v=>sf(p=>({...p,Marca:v}))}/>
+              <FS label="Submarca" value={f.Submarca} options={uv("Submarca").filter(v=>v&&v!=="Sin informacion")} onChange={v=>sf(p=>({...p,Submarca:v}))}/>
+              <FS label="Nombre del Artículo" value={f.Item} options={uv("ItemName").filter(v=>v&&v!=="Sin informacion")} onChange={v=>sf(p=>({...p,Item:v}))}/>
+              <FS label="Estatus Producto" value={f.ProdStatus} options={uv("ProdStatus").filter(v=>v&&v!=="Sin informacion")} onChange={v=>sf(p=>({...p,ProdStatus:v}))}/>
+            </div>
+          </div>
+
+          {/* Footer */}
+          <div style={{padding:"14px 22px",borderTop:"1px solid rgba(255,255,255,0.06)",flexShrink:0,display:"flex",gap:10}}>
+            <button onClick={()=>sf(()=>({...INIT_F}))} style={{flex:1,padding:"10px 0",borderRadius:8,border:"1px solid rgba(248,113,113,0.2)",background:"rgba(248,113,113,0.06)",color:"#f87171",fontSize:12,fontWeight:400,cursor:"pointer",fontFamily:"'Montserrat',sans-serif",letterSpacing:"0.04em"}}>Borrar Filtros</button>
+            <button onClick={closeCb} style={{flex:1,padding:"10px 0",borderRadius:8,border:"1px solid rgba(255,138,31,0.3)",background:"rgba(255,138,31,0.1)",color:"#FF8A1F",fontSize:12,fontWeight:400,cursor:"pointer",fontFamily:"'Montserrat',sans-serif",letterSpacing:"0.04em"}}>Aplicar</button>
+          </div>
+        </div>
+      </>;
+    }
+

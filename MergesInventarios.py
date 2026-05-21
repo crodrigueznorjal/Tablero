@@ -1,0 +1,14 @@
+fastapi
+uvicorn[standard]
+aiofiles
+pandas
+numpy
+sqlalchemy
+hdbcli
+ollama
+pyarrow
+pymysql
+python-multipart
+python-dotenv
+bcrypt
+schedule

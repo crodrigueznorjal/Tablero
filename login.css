@@ -1,0 +1,35 @@
+"""
+state.py — Estado global en memoria + constantes compartidas
+
+Los tres dicts son mutados por loaders.py y leídos por api.py.
+Importar el objeto (from state import _state), NO su contenido,
+para que las mutaciones sean visibles desde todos los módulos.
+"""
+
+# ── Estado en memoria ──────────────────────────────────────────────────────
+_state: dict = {
+    "df": None, "last_updated": None, "loading": False,
+    "error": None, "agg_full": None,
+}
+
+_state_so: dict = {
+    "df": None, "last_updated": None, "loading": False,
+    "error": None, "agg_full": None, "dim_places": None,
+}
+
+_state_inv: dict = {
+    "loading": False, "error": None, "data": None,
+    "df": None, "inv_with_prod": None, "enriched": None,
+}
+
+_state_budget: dict = {
+    "df": None, "last_updated": None, "loading": False,
+    "error": None, "agg_full": None,
+}
+
+# ── Paleta y rangos de inventario ─────────────────────────────────────────
+INV_PAL = ["#6C2BD9", "#F59E0B", "#10B981", "#EF4444",
+           "#3B82F6", "#EC4899", "#14B8A6", "#F97316"]
+
+INV_RANGE_COLS = ["0 a 6", "7 a 13", "14 a 27", "28 a 35",
+                  "36 a 43", "44 a 51", "mas 52"]

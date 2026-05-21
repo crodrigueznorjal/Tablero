@@ -1,0 +1,36 @@
+SELECT
+	CASE
+		WHEN T0."CardCode" = 'CL0003'
+		THEN 'CL0004' 
+		ELSE T0."CardCode"
+		END AS "Cod.Cliente",
+	CASE
+		WHEN T0."CardCode" = 'CL0003'
+		THEN 'CADENA COMERCIAL OXXO' 
+		ELSE T0."CardName"
+		END AS "Cliente",
+	CASE
+		WHEN T1."ListName" = 'INTEREMPRESAS'
+		THEN 'OXXO'
+		ELSE T1."ListName" 
+		END AS "Lista Precios",
+	T2."ItemCode" AS "Cod. Articulo",
+	T3."U_Piezas_Caja" AS "Piezas Caja",
+	IFNULL(
+	CASE 
+		WHEN T0."CardCode" = 'CL0003'
+		THEN (SELECT N0."Price" FROM SBO_LESTER.ITM1 N0 WHERE N0."PriceList" = 2 
+		AND N0."ItemCode" = T2."ItemCode" 
+		AND N0."Price" > 0 AND N0."Price" IS NOT NULL)
+		ELSE T2."Price"
+		END, -1)AS "Precio"
+FROM SBO_NORJAL.OCRD T0
+INNER JOIN SBO_NORJAL.OPLN T1 ON T0."ListNum" = T1."ListNum"
+INNER JOIN SBO_NORJAL.ITM1 T2 ON T1."ListNum" = T2."PriceList"
+INNER JOIN SBO_NORJAL.OITM T3 ON T2."ItemCode" = T3."ItemCode"
+WHERE T3."CreateDate" > '2023-11-01' 
+AND T3."U_Tipo_Articulo" = 1 
+AND T2."Price" > 0
+AND T0."Series" = 85
+AND (T0."U_Naturaleza" = 2 OR T0."CardCode" = 'CL0003')
+ORDER BY T0."CardCode", T2."ItemCode"

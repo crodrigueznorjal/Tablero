@@ -1,0 +1,704 @@
+"""
+loaders.py — Carga de datos desde disco/DB hacia el estado global
+
+Cada función _load_* lee fuentes externas y muta los dicts en state.py.
+Orden de carga en startup: _load → _load_sell_out → _load_inventario
+"""
+
+import os
+import sys
+import json
+import traceback
+import time as _time
+from datetime import datetime, timedelta
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as _FutureTimeout
+
+import pandas as pd
+
+from .state import _state, _state_so, _state_inv, _state_budget, INV_RANGE_COLS
+from .transforms import (
+    _cache_dim, _enrich_si, _enrich_so, _normalize_sell_in, _normalize_sell_out,
+    _apply_df_filters, _build_aggregate, _crear_dim_places,
+)
+from .inventory import (
+    _enrich_inv_rows, _build_inv_range_table,
+    _build_inv_termometro, _build_inv_termometro_products,
+    _build_inv_tactics, _build_inv_top_products, _build_inv_bottom_products,
+    _fill_inv_strings,
+)
+from .conexiones import cargar_datos, queryDim_Products, queryDim_Customers
+
+# backend/ está un nivel arriba de services/
+_BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _ts() -> str:  # timestamp HH:MM:SS para prints de log
+    return datetime.now().strftime("%H:%M:%S")
+
+
+# ── Correcciones y añadidos retroactivos SO ───────────────────────────────
+def _load_so_corrections() -> list:
+    """Lee so_corrections.json — cambios de cantidad en registros existentes."""
+    try:
+        p = os.path.join(_BACKEND_DIR, "data", "so_corrections.json")
+        if not os.path.exists(p):
+            return []
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+def _load_so_retroactive_adds() -> list:
+    """Lee so_retroactive_adds.json — artículos nuevos para fechas históricas."""
+    try:
+        p = os.path.join(_BACKEND_DIR, "data", "so_retroactive_adds.json")
+        if not os.path.exists(p):
+            return []
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+# ── Sell IN ───────────────────────────────────────────────────────────────
+def _load():
+    _state["loading"] = True
+    _state["error"] = None
+    base = _BACKEND_DIR
+    cache_path = os.path.join(base, "data", "sell_in_cache.parquet")
+    CACHE_HOURS_SI = 25
+
+    if os.path.exists(cache_path):
+        mod = datetime.fromtimestamp(os.path.getmtime(cache_path))
+        if datetime.now() - mod < timedelta(hours=CACHE_HOURS_SI):
+            print(f"[{_ts()}] ⚡ Sell IN desde cache local...")
+            try:
+                si_slim = pd.read_parquet(cache_path)
+                _dp_path = os.path.join(base, "data", "dim_products.parquet")
+                _dc_path = os.path.join(base, "data", "dim_customers.parquet")
+                _dp = pd.read_parquet(_dp_path) if os.path.exists(_dp_path) else pd.DataFrame()
+                _dc = pd.read_parquet(_dc_path) if os.path.exists(_dc_path) else pd.DataFrame()
+                _state["df"] = _enrich_si(si_slim, _dc, _dp)
+                _state["last_updated"] = datetime.now().isoformat()
+                print(f"[{_ts()}] Sell IN listo (cache+enrich) — {len(_state['df']):,} filas")
+                _state["loading"] = False
+                return
+            except Exception:
+                pass
+
+    print(f"[{_ts()}] Cargando Sell IN desde SAP HANA...")
+    try:
+        t0 = _time.time()
+        print(f"[{_ts()}] DEBUG: llamando cargar_datos() con timeout 300s...")
+        _ex = ThreadPoolExecutor(max_workers=1)
+        _fut = _ex.submit(cargar_datos)
+        try:
+            si, dp, dc = _fut.result(timeout=300)
+        except _FutureTimeout:
+            _ex.shutdown(wait=False)
+            raise Exception("TIMEOUT 300s: HANA no responde — revisá si hay locks o si el server está caído")
+        print(f"[{_ts()}] DEBUG: cargar_datos() total={_time.time()-t0:.1f}s  SI={len(si):,}  DP={len(dp):,}  DC={len(dc):,}")
+
+        t0 = _time.time()
+        print(f"[{_ts()}] DEBUG: guardando dims en disco...")
+        try:
+            dp.to_parquet(os.path.join(base, "data", "dim_products.parquet"),  index=False, compression="snappy")
+            dc.to_parquet(os.path.join(base, "data", "dim_customers.parquet"), index=False, compression="snappy")
+            print(f"[{_ts()}] DEBUG: dims guardadas OK en {_time.time()-t0:.1f}s")
+        except Exception as ex:
+            print(f"[{_ts()}] DEBUG: error guardando dims: {ex}")
+
+        t0 = _time.time()
+        print(f"[{_ts()}] DEBUG: normalizando Sell IN (slim)...")
+        si_slim = _normalize_sell_in(si, dc, dp)
+        print(f"[{_ts()}] DEBUG: normalize slim OK en {_time.time()-t0:.1f}s  → {len(si_slim):,} filas")
+
+        t0 = _time.time()
+        print(f"[{_ts()}] DEBUG: guardando cache parquet (slim)...")
+        try:
+            si_slim.to_parquet(cache_path, index=False, compression="snappy")
+            print(f"[{_ts()}] DEBUG: cache slim guardado en {_time.time()-t0:.1f}s")
+        except Exception as ex:
+            print(f"[{_ts()}] DEBUG: error cache: {ex}")
+
+        t0 = _time.time()
+        print(f"[{_ts()}] DEBUG: enriqueciendo SI con dims...")
+        _state["df"] = _enrich_si(si_slim, dc, dp)
+        print(f"[{_ts()}] DEBUG: enrich SI OK en {_time.time()-t0:.1f}s  → {len(_state['df']):,} filas")
+        _state["last_updated"] = datetime.now().isoformat()
+        print(f"[{_ts()}] Sell IN cargado — {len(_state['df']):,} filas")
+        print(f"[{_ts()}] Pre-computando aggregate sin filtros...")
+        _state["agg_full"] = _build_aggregate(_state["df"], _state["last_updated"])
+        print(f"[{_ts()}] Aggregate SI cacheado.")
+    except Exception as e:
+        _state["error"] = str(e)
+        print(f"[{_ts()}] ERROR Sell IN:\n{traceback.format_exc()}")
+    finally:
+        _state["loading"] = False
+
+
+# ── Sell OUT ──────────────────────────────────────────────────────────────
+def _load_sell_out():
+    _state_so["loading"] = True
+    _state_so["error"] = None
+    base = _BACKEND_DIR
+
+    fallbacks = [
+        os.path.join(base, "data", "sell_outLightV2.parquet"),
+        os.path.join(base, "data", "sell_out_clean.parquet"),
+        os.path.join(base, "data", "sell_out_raw.parquet"),
+        os.path.join(base, "data", "sell_out_clean.pkl"),
+        os.path.join(base, "data", "sell_out.pkl"),
+    ]
+    source = next((p for p in fallbacks if os.path.exists(p)), None)
+
+    if source is None:
+        _state_so["error"] = "No se encontró ningún archivo de Sell OUT."
+        _state_so["loading"] = False
+        return
+
+    print(f"[{_ts()}] Cargando Sell OUT desde {os.path.basename(source)}...")
+    try:
+        raw = pd.read_parquet(source) if source.endswith(".parquet") else pd.read_pickle(source)
+
+        if "VentaUnidades" in raw.columns and "Ano" not in raw.columns:
+            print(f"[{_ts()}] Enriqueciendo con dims (star schema)...")
+            dc = _cache_dim("dim_customers", queryDim_Customers)
+            dp = _cache_dim("dim_products",  queryDim_Products)
+            raw = _enrich_so(raw, dc, dp)
+
+        _state_so["df"] = _normalize_sell_out(raw)
+        _state_so["last_updated"] = datetime.now().isoformat()
+        print(f"[{_ts()}] Sell OUT listo — {len(_state_so['df']):,} filas")
+        print(f"[{_ts()}] Pre-computando Dim_places y aggregate sin filtros...")
+        if "CiudadEstado" in _state_so["df"].columns:
+            _state_so["dim_places"] = _crear_dim_places(_state_so["df"])
+        _state_so["agg_full"] = _build_aggregate(_state_so["df"], _state_so["last_updated"], _state_so.get("dim_places"))
+        print(f"[{_ts()}] Aggregate SO cacheado.")
+    except Exception as e:
+        _state_so["error"] = str(e)
+        print(f"[{_ts()}] ERROR Sell OUT:\n{traceback.format_exc()}")
+    finally:
+        _state_so["loading"] = False
+
+
+# ── Inventarios ───────────────────────────────────────────────────────────
+def _load_inventario():
+    _state_inv["loading"] = True
+    _state_inv["error"] = None
+    base = _BACKEND_DIR
+    data_dir = os.path.join(base, "data")
+
+    def donut_by(df: pd.DataFrame, col: str) -> list:
+        if col not in df.columns:
+            return []
+        grp = df.groupby(col, as_index=False)["Inventario"].sum()
+        grp = grp[grp[col].notna() & (grp[col].astype(str) != "Sin informacion")]
+        grp = grp.sort_values("Inventario", ascending=False).reset_index(drop=True)
+        from .state import INV_PAL
+        return [{"n": str(row[col]), "v": float(row["Inventario"]), "c": INV_PAL[i % len(INV_PAL)]}
+                for i, row in grp.iterrows()]
+
+    try:
+        t0 = _time.time()
+        print(f"[{_ts()}] Inventarios: leyendo Inventario.parquet...")
+        inv = pd.read_parquet(os.path.join(data_dir, "Inventario.parquet"))
+        print(f"[{_ts()}] Inventarios: Inventario.parquet OK — {len(inv):,} filas ({_time.time()-t0:.1f}s)")
+
+        t0 = _time.time()
+        print(f"[{_ts()}] Inventarios: leyendo InventarioPorArticulo.parquet...")
+        inv_base = pd.read_parquet(os.path.join(data_dir, "InventarioPorArticulo.parquet"))
+        print(f"[{_ts()}] Inventarios: InventarioPorArticulo.parquet OK — {len(inv_base):,} filas ({_time.time()-t0:.1f}s)")
+
+        t0 = _time.time()
+        print(f"[{_ts()}] Inventarios: leyendo InventarioVsVentas.parquet...")
+        inv_art = pd.read_parquet(os.path.join(data_dir, "InventarioVsVentas.parquet"))
+        print(f"[{_ts()}] Inventarios: InventarioVsVentas.parquet OK — {len(inv_art):,} filas ({_time.time()-t0:.1f}s)")
+
+        t0 = _time.time()
+        print(f"[{_ts()}] Inventarios: leyendo PrecioVsInventario.parquet...")
+        prec_inv = pd.read_parquet(os.path.join(data_dir, "PrecioVsInventario.parquet"))
+        print(f"[{_ts()}] Inventarios: PrecioVsInventario.parquet OK — {len(prec_inv):,} filas ({_time.time()-t0:.1f}s)")
+
+        _dp_path = os.path.join(data_dir, "dim_products.parquet")
+        _dc_path = os.path.join(data_dir, "dim_customers.parquet")
+
+        t0 = _time.time()
+        if os.path.exists(_dp_path):
+            print(f"[{_ts()}] Inventarios: leyendo dim_products.parquet...")
+            dp = pd.read_parquet(_dp_path)
+            print(f"[{_ts()}] Inventarios: dim_products.parquet OK — {len(dp):,} filas ({_time.time()-t0:.1f}s)")
+        else:
+            print(f"[{_ts()}] Inventarios: dim_products.parquet no existe → bajando de HANA...")
+            dp = _cache_dim("dim_products", queryDim_Products)
+
+        t0 = _time.time()
+        if os.path.exists(_dc_path):
+            print(f"[{_ts()}] Inventarios: leyendo dim_customers.parquet...")
+            dc = pd.read_parquet(_dc_path)
+            print(f"[{_ts()}] Inventarios: dim_customers.parquet OK — {len(dc):,} filas ({_time.time()-t0:.1f}s)")
+        else:
+            print(f"[{_ts()}] Inventarios: dim_customers.parquet no existe → bajando de HANA...")
+            dc = _cache_dim("dim_customers", queryDim_Customers)
+
+        dp.columns = dp.columns.str.strip()
+        dc.columns = dc.columns.str.strip()
+
+        # ── Coverage: tiendas con stock por producto y cadena ────────────
+        prod_coverage   = inv[inv["Inventario"] > 0].groupby("CodigoArticulo")["NoTienda"].nunique().to_dict()
+        client_coverage = inv[inv["Inventario"] > 0].groupby("CodigoCliente")["NoTienda"].nunique().to_dict()
+
+        # ── KPIs ─────────────────────────────────────────────────────────
+        print(f"[{_ts()}] Inventarios: calculando KPIs...")
+        # inv_base filtra '00' y 'SRV' — misma fuente que BI InventarioPorArticulos
+        kpi_inv = float(pd.to_numeric(inv_base["SumInventario"], errors="coerce").fillna(0).sum())
+
+        # INT(SumInv / SumVel) por fila, 0 si sin ventas — replica exacta del DAX de BI
+        _kpi_d = inv_base[["CodArticulo","CodCliente","SumInventario"]].merge(
+            inv_art[["CodArticulo","CodCliente","CantVentaDia"]],
+            on=["CodArticulo","CodCliente"], how="left"
+        )
+        _iv = pd.to_numeric(_kpi_d["SumInventario"], errors="coerce").fillna(0)
+        _cv = pd.to_numeric(_kpi_d["CantVentaDia"],  errors="coerce").fillna(0)
+        _di = (_iv / _cv.where(_cv > 0)).fillna(0).clip(upper=9999).astype(int)
+        kpi_dias = float(_di.mean())
+
+        cajas     = prec_inv["Inventario"] / prec_inv["Piezas Caja"].replace(0, 1)
+        kpi_valor = float((cajas * prec_inv["Precio"]).sum())
+        print(f"[{_ts()}] Inventarios: KPIs — total={kpi_inv:,.0f}  dias={kpi_dias:.1f}  valor=${kpi_valor:,.0f}")
+
+        # ── Enriquecer inv_art con dims ───────────────────────────────────
+        t0 = _time.time()
+        print(f"[{_ts()}] Inventarios: enriqueciendo Inventario vs Ventas...")
+        enriched = _enrich_inv_rows(inv_art, dp, dc)
+        _state_inv["enriched"] = enriched
+        print(f"[{_ts()}] Inventarios: Inventario vs Ventas enriquecido OK — {len(enriched):,} filas ({_time.time()-t0:.1f}s)")
+
+        t0 = _time.time()
+        print(f"[{_ts()}] Inventarios: armando InventarioPorArticulo para rangos...")
+        range_df = _build_inv_range_table(inv_base, inv_art)
+        range_enriched = _enrich_inv_rows(range_df, dp, dc)
+        _state_inv["range_enriched"] = range_enriched
+        print(f"[{_ts()}] Inventarios: InventarioPorArticulo enriquecido OK — {len(range_enriched):,} filas ({_time.time()-t0:.1f}s)")
+
+        # ── Donuts (desde inventario completo para coincidir con KPI) ────
+        print(f"[{_ts()}] Inventarios: calculando donuts...")
+        _dp_d = [c for c in ["ItemCode","U_Marca","U_Submarca","U_Categoria","U_Subcategoria"] if c in dp.columns]
+        _dc_d = [c for c in ["CardCode","CardFName"] if c in dc.columns]
+        inv_d = (
+            inv.rename(columns={"CodigoArticulo": "CodArticulo", "CodigoCliente": "CodCliente"})
+               .merge(dp[_dp_d].drop_duplicates("ItemCode"), left_on="CodArticulo", right_on="ItemCode", how="left")
+               .merge(dc[_dc_d].drop_duplicates("CardCode"), left_on="CodCliente", right_on="CardCode", how="left")
+        )
+        inv_d = _fill_inv_strings(inv_d)
+        _state_inv["inv_dim_enriched"] = inv_d
+        donuts = {
+            "marca":        donut_by(inv_d, "U_Marca"),
+            "submarca":     donut_by(inv_d, "U_Submarca"),
+            "categoria":    donut_by(inv_d, "U_Categoria"),
+            "subcategoria": donut_by(inv_d, "U_Subcategoria"),
+            "cadena":       donut_by(inv_d, "CardFName"),
+        }
+
+        # ── products_flat para InvCP (3 anillos: Cat → Marca → Cadena) ─────
+        _pf = inv_d.copy()
+        for _c in ["U_Marca","U_Categoria","CardFName"]:
+            if _c not in _pf.columns:
+                _pf[_c] = "Sin informacion"
+        _pf["Inventario"] = pd.to_numeric(_pf["Inventario"], errors="coerce").fillna(0)
+        products_flat = (
+            _pf[["U_Categoria","U_Marca","CardFName","Inventario"]]
+            .fillna("Sin informacion")
+            .rename(columns={"U_Categoria":"Cat","U_Marca":"Marca","CardFName":"Cadena","Inventario":"FP"})
+            .to_dict("records")
+        )
+
+        # ── Termómetro ────────────────────────────────────────────────────
+        print(f"[{_ts()}] Inventarios: calculando termómetro...")
+        termometro          = _build_inv_termometro(range_enriched)
+        termometro_products = _build_inv_termometro_products(range_enriched)
+
+        # ── Tácticas ──────────────────────────────────────────────────────
+        print(f"[{_ts()}] Inventarios: calculando tácticas por rango...")
+        try:
+            _pieces_map: dict = {}
+            if "ItemCode" in dp.columns and "Num Piezas" in dp.columns:
+                for _ic, _np in zip(dp["ItemCode"], dp["Num Piezas"]):
+                    _nf = pd.to_numeric(_np, errors="coerce")
+                    if pd.notna(_nf) and _nf > 0:
+                        _pieces_map[str(_ic)] = float(_nf)
+            tactics = _build_inv_tactics(range_enriched, _state_so.get("df"), _pieces_map)
+            print(f"[{_ts()}] Inventarios: tácticas OK — {sum(len(v) for v in tactics.values())} artículos totales")
+        except Exception as _tac_err:
+            print(f"[{_ts()}] WARNING tácticas: {_tac_err}")
+            print(traceback.format_exc())
+            tactics = {col: [] for col in INV_RANGE_COLS}
+
+        # ── Name lookup: dp primero, inv_art como fallback ───────────────
+        _name_lookup: dict = {}
+        for (_src, _cc, _nc) in [(dp, "ItemCode", "ItemName"), (inv_art, "CodArticulo", "ItemName")]:
+            if _cc in _src.columns and _nc in _src.columns:
+                for _k, _v in _src.drop_duplicates(_cc).set_index(_cc)[_nc].items():
+                    _ks = str(_k)
+                    if _ks not in _name_lookup and pd.notna(_v) and str(_v) not in ("Sin informacion", "", "nan"):
+                        _name_lookup[_ks] = str(_v)
+
+        # ── Top / Bottom ──────────────────────────────────────────────────
+        print(f"[{_ts()}] Inventarios: calculando top/bottom productos...")
+        top_products = _build_inv_top_products(range_enriched)
+        for _p in top_products:
+            _c = str(_p.get("ItemCode", ""))
+            _n = str(_p.get("ItemName", ""))
+            if _n in ("Sin informacion", "", "nan") or _n == _c:
+                _better = _name_lookup.get(_c)
+                if _better:
+                    _p["ItemName"] = _better
+
+        inv_with_prod = inv.merge(
+            dp[["ItemCode","ItemName"]].drop_duplicates("ItemCode"),
+            left_on="CodigoArticulo", right_on="ItemCode", how="left"
+        )
+        inv_with_prod["ItemName"] = (
+            inv_with_prod["ItemName"]
+            .fillna(inv_with_prod["CodigoArticulo"].astype(str).map(_name_lookup))
+            .fillna(inv_with_prod["CodigoArticulo"])
+        )
+        bottom_products = _build_inv_bottom_products(inv_with_prod, "CodigoArticulo", "ItemName", "Inventario")
+
+        ts_df = inv.groupby(["Anio","Mes","Semana"], as_index=False)["Inventario"].sum()
+        timeseries = [{"Ano": int(r.Anio), "Mes": int(r.Mes), "Sem": int(r.Semana)} for r in ts_df.itertuples()]
+
+        _state_inv["df"] = inv
+        _state_inv["inv_with_prod"] = inv_with_prod
+
+        def _uniq(col):
+            return sorted(set(str(x) for x in range_enriched[col].dropna().tolist() if x and str(x) not in ("Sin informacion", "")))
+
+        _state_inv["data"] = {
+            "kpis": {
+                "inventario_total": round(kpi_inv, 0),
+                "dias_inventario":  round(kpi_dias, 1),
+                "valor_inventario": round(kpi_valor, 2),
+            },
+            "donuts":              donuts,
+            "products_flat":       products_flat,
+            "termometro":          termometro,
+            "termometro_products": termometro_products,
+            "tactics":             tactics,
+            "top_products":        top_products,
+            "bottom_products":     bottom_products,
+            "timeseries":          timeseries,
+            "coverage": {
+                "products": {str(k): int(v) for k, v in prod_coverage.items()},
+                "clients":  {str(k): int(v) for k, v in client_coverage.items()},
+            },
+            "filters": {
+                "Marca":  _uniq("U_Marca")     if "U_Marca"     in range_enriched.columns else [],
+                "Cat":    _uniq("U_Categoria") if "U_Categoria" in range_enriched.columns else [],
+                "Cadena": _uniq("CardFName")   if "CardFName"   in range_enriched.columns else [],
+            },
+            "last_updated": datetime.now().isoformat(),
+        }
+
+        # ── Product metrics ───────────────────────────────────────────────
+        print(f"[{_ts()}] Inventarios: calculando product_metrics...")
+        try:
+            pm = {}
+            pm_df = inv_art.groupby("CodArticulo").agg(
+                dias_inv=("Dias de Inventario", "mean"),
+            ).reset_index()
+
+            si_df = _state.get("df")
+            so_df = _state_so.get("df")
+            conv_lookup: dict = {}
+            if si_df is not None and so_df is not None:
+                so_code = "codigoSap" if "codigoSap" in so_df.columns else "ItemCode"
+                so_qty  = "QTY"       if "QTY"       in so_df.columns else "VentaUnidades"
+                si_tot  = si_df.groupby("ItemCode")["QTY"].sum()   # en cajas
+                so_tot  = so_df.groupby(so_code)[so_qty].sum()     # en unidades
+                # Num Piezas por ItemCode para convertir cajas SI → unidades
+                _cp: dict = {}
+                if "ItemCode" in dp.columns and "Num Piezas" in dp.columns:
+                    _cp = {str(k): float(v) for k, v in zip(dp["ItemCode"], dp["Num Piezas"])
+                           if pd.notna(v) and float(v) > 0}
+                for _code in si_tot.index:
+                    _si_cajas = float(si_tot[_code])
+                    _so_v     = float(so_tot.get(_code, 0.0))
+                    if _si_cajas > 0:
+                        _piezas = _cp.get(str(_code), 1.0)
+                        conv_lookup[str(_code)] = round(_so_v / (_si_cajas * _piezas), 3)
+
+            for _, row in pm_df.iterrows():
+                code  = str(row["CodArticulo"])
+                d_inv = round(float(row["dias_inv"]), 1) if pd.notna(row["dias_inv"]) else None
+                conv  = conv_lookup.get(code)
+                pm[code] = {
+                    "dias_inv":   d_inv,
+                    "conv_ratio": conv,
+                }
+            # Extender pm con artículos de SI que no están en inv_art
+            # (tienen SI pero no aparecen en InventarioVsVentas porque no tienen stock/velocidad SO)
+            if si_df is not None:
+                for _si_code in si_tot.index:
+                    _si_str = str(_si_code)
+                    if _si_str not in pm:
+                        pm[_si_str] = {"dias_inv": None, "conv_ratio": conv_lookup.get(_si_str)}
+            _state_inv["product_metrics"] = pm
+            print(f"[{_ts()}] Inventarios: product_metrics OK — {len(pm)} productos")
+        except Exception as _pm_err:
+            print(f"[{_ts()}] WARNING product_metrics: {_pm_err}")
+            _state_inv["product_metrics"] = {}
+
+        print(f"[{_ts()}] Inventarios cargado OK")
+    except Exception as e:
+        _state_inv["error"] = str(e)
+        print(f"[{_ts()}] ERROR Inventarios:\n{traceback.format_exc()}")
+    finally:
+        _state_inv["loading"] = False
+
+
+# ── Budget ────────────────────────────────────────────────────────────────
+def _load_budget():
+    _state_budget["loading"] = True
+    _state_budget["error"]   = None
+    base       = _BACKEND_DIR
+    cache_path = os.path.join(base, "data", "Budget.parquet")
+    CACHE_HOURS = 25
+
+    try:
+        # ── Leer o regenerar parquet ──────────────────────────────────────
+        needs_refresh = not os.path.exists(cache_path)
+        if not needs_refresh:
+            mod = datetime.fromtimestamp(os.path.getmtime(cache_path))
+            needs_refresh = datetime.now() - mod >= timedelta(hours=CACHE_HOURS)
+
+        if not needs_refresh:
+            print(f"[{_ts()}] ⚡ Budget desde cache local...")
+            df = pd.read_parquet(cache_path)
+        else:
+            try:
+                print(f"[{_ts()}] Budget.parquet {'no existe' if not os.path.exists(cache_path) else 'desactualizado'} — regenerando...")
+                sys.path.insert(0, os.path.join(base, "scripts"))
+                from Budget import build_budget_parquet
+                df = build_budget_parquet()
+                df.to_parquet(cache_path, index=False, compression="snappy")
+            except Exception as db_err:
+                if os.path.exists(cache_path):
+                    print(f"[{_ts()}] ⚠ DB no disponible ({db_err}) — usando cache existente")
+                    df = pd.read_parquet(cache_path)
+                else:
+                    raise
+
+        _state_budget["df"]           = df
+        _state_budget["last_updated"] = datetime.now().isoformat()
+        print(f"[{_ts()}] Budget listo — {len(df):,} filas")
+
+        # ── Aggregate sin filtros ─────────────────────────────────────────
+        _state_budget["agg_full"] = _build_budget_aggregate(df)
+        print(f"[{_ts()}] Budget aggregate cacheado.")
+
+    except Exception as e:
+        _state_budget["error"] = str(e)
+        print(f"[{_ts()}] ERROR Budget:\n{traceback.format_exc()}")
+    finally:
+        _state_budget["loading"] = False
+
+
+def _build_budget_aggregate(df: pd.DataFrame, filters: dict = None) -> dict:
+    """
+    Construye el objeto JSON que consume el frontend de Budget.
+    filters: {Ano, Mes, Sem, Marca, Cat, Card, KAM, Canal} — todos opcionales.
+    """
+    import json
+
+    d = df.copy()
+
+    # ── Aplicar filtros ───────────────────────────────────────────────────
+    if filters:
+        for col, key in [("Ano","Ano"),("Mes","Mes"),("Sem","Sem"),
+                         ("U_Marca","Marca"),("U_Categoria","Cat"),
+                         ("CardFName","Card"),("KAM","KAM"),
+                         ("Canal de Venta","Canal")]:
+            val = filters.get(key)
+            if val and col in d.columns:
+                d = d[d[col].astype(str) == str(val)]
+
+    def _uniq(col):
+        if col not in d.columns:
+            return []
+        return sorted(set(str(x) for x in d[col].dropna() if x and str(x) not in ("Sin informacion","")))
+
+    def _by(col, label=None, status_col=None):
+        if col not in d.columns:
+            return []
+        agg_dict = dict(FP=("TotalAntesDescuento","sum"), Unidades=("Unidades","sum"), Cantidad=("Cantidad","sum"))
+        if status_col and status_col in d.columns:
+            agg_dict["status"] = (status_col, lambda x: "registrado" if x.str.contains("registrado", case=False).all() else "pronosticado")
+        grp = d.groupby(col, as_index=False).agg(**agg_dict)
+        result = []
+        for _, r in grp.iterrows():
+            row = {"n": str(r[col]), "FP": round(r.FP,2), "Unidades": int(r.Unidades), "Cantidad": round(r.Cantidad,2)}
+            if status_col:
+                row["status"] = r.get("status", "pronosticado")
+            result.append(row)
+        return result
+
+    def _by_cruce(col1, col2, top=150):
+        if col1 not in d.columns or col2 not in d.columns:
+            return []
+        grp = d.groupby([col1, col2], as_index=False).agg(
+            FP=("TotalAntesDescuento","sum"),
+            Unidades=("Unidades","sum"),
+        ).sort_values("FP", ascending=False).head(top)
+        return [{"prod": str(r[col1]), "cli": str(r[col2]), "FP": round(r.FP,2), "Unidades": int(r.Unidades)}
+                for _, r in grp.iterrows()]
+
+    # ── Timeseries ────────────────────────────────────────────────────────
+    ts_cols = [c for c in ["Ano","Mes","Sem"] if c in d.columns]
+    if ts_cols:
+        ts = d.groupby(ts_cols, as_index=False).agg(
+            FP=("TotalAntesDescuento","sum"),
+            Unidades=("Unidades","sum"),
+            Cantidad=("Cantidad","sum"),
+        )
+        timeseries = ts.rename(columns={"FP":"FP"}).to_dict("records")
+    else:
+        timeseries = []
+
+    # ── KPIs ──────────────────────────────────────────────────────────────
+    kpis = {
+        "total_fp":       round(float(d["TotalAntesDescuento"].sum()), 2) if "TotalAntesDescuento" in d.columns else 0,
+        "total_unidades": int(d["Unidades"].sum())                        if "Unidades"           in d.columns else 0,
+        "total_cajas":    round(float(d["Cantidad"].sum()), 2)            if "Cantidad"           in d.columns else 0,
+    }
+
+    # ── Status summary ────────────────────────────────────────────────────
+    status = {}
+    if "producto_status" in d.columns:
+        status["productos_registrados"]  = int((d["producto_status"] == "Producto registrado").sum())
+        status["productos_pronosticados"] = int((d["producto_status"] == "Producto pronosticado").sum())
+    if "cliente_status" in d.columns:
+        status["clientes_registrados"]   = int((d["cliente_status"] == "Cliente registrado").sum())
+        status["clientes_pronosticados"]  = int((d["cliente_status"] == "Cliente pronosticado").sum())
+
+    # ── First-sale metrics (primera venta + días en concretarse) ──────────
+    prod_metrics  = {}
+    cli_metrics   = {}
+    cruce_metrics = {}
+
+    si_raw = _state.get("df")
+    if si_raw is not None and not si_raw.empty and "Dia" in si_raw.columns:
+        si = si_raw.copy()
+        si["fecha_si"] = pd.to_datetime(
+            si["Ano"].astype(str) + "-" +
+            si["Mes"].astype(str).str.zfill(2) + "-" +
+            si["Dia"].astype(str).str.zfill(2),
+            errors="coerce"
+        )
+        si = si[si["fecha_si"].notna()]
+
+        d_bud = d.copy()
+        d_bud["_fbs"] = pd.to_datetime(
+            d_bud["Ano"].astype(str) + "-" +
+            d_bud["Mes"].astype(str).str.zfill(2) + "-01"
+        )
+        SKIP_V = {"Sin informacion", ""}
+
+        def _ent_metrics(bud_col, si_col):
+            mask = d_bud[bud_col].notna() & ~d_bud[bud_col].isin(SKIP_V)
+            bg   = d_bud[mask].groupby(bud_col)["_fbs"].min()
+            bg_df = bg.reset_index().rename(columns={bud_col: "_ent", "_fbs": "_fb"})
+
+            si_v = si[si[si_col].notna() & ~si[si_col].isin(SKIP_V)].copy()
+            si_v = si_v.rename(columns={si_col: "_ent"})
+            si_joined = si_v.merge(bg_df, on="_ent", how="inner")
+            si_after  = si_joined[si_joined["fecha_si"] >= si_joined["_fb"]]
+            fa_d = si_after.groupby("_ent")["fecha_si"].min().to_dict()
+            fe_d = si_v[si_v["_ent"].isin(bg.index)].groupby("_ent")["fecha_si"].min().to_dict()
+
+            out = {}
+            for name, fb in bg.items():
+                fa = fa_d.get(name)
+                fe = fe_d.get(name)
+                dias = int((fa - fb).days) if fa is not None and pd.notna(fa) else None
+                out[str(name)] = {
+                    "first_si":  fe.strftime("%Y-%m-%d") if fe is not None and pd.notna(fe) else None,
+                    "first_bud": fb.strftime("%Y-%m-%d") if pd.notna(fb) else None,
+                    "dias":      dias,
+                }
+            return out
+
+        prod_metrics = _ent_metrics("ItemName",  "ItemName")  if "ItemName"  in d.columns else {}
+        cli_metrics  = _ent_metrics("CardFName", "CardFName") if "CardFName" in d.columns else {}
+
+        if "ItemName" in d.columns and "CardFName" in d.columns:
+            mask_c = (d_bud["ItemName"].notna()  & ~d_bud["ItemName"].isin(SKIP_V) &
+                      d_bud["CardFName"].notna() & ~d_bud["CardFName"].isin(SKIP_V))
+            bg_c  = d_bud[mask_c].groupby(["ItemName","CardFName"])["_fbs"].min().reset_index()
+            bg_c["_k"] = bg_c["ItemName"] + "|||" + bg_c["CardFName"]
+            bg_map = bg_c.set_index("_k")["_fbs"].to_dict()
+
+            si_c = si[si["ItemName"].notna() & si["CardFName"].notna() &
+                      ~si["ItemName"].isin(SKIP_V) & ~si["CardFName"].isin(SKIP_V)].copy()
+            si_c["_k"] = si_c["ItemName"] + "|||" + si_c["CardFName"]
+            si_c_j = si_c.merge(bg_c[["_k","_fbs"]], on="_k", how="inner")
+            si_c_a = si_c_j[si_c_j["fecha_si"] >= si_c_j["_fbs"]]
+            fa_c_d = si_c_a.groupby("_k")["fecha_si"].min().to_dict()
+            fe_c_d = si_c[si_c["_k"].isin(bg_map)].groupby("_k")["fecha_si"].min().to_dict()
+
+            for k, fb in bg_map.items():
+                fa = fa_c_d.get(k)
+                fe = fe_c_d.get(k)
+                dias = int((fa - fb).days) if fa is not None and pd.notna(fa) else None
+                cruce_metrics[k] = {
+                    "first_si":  fe.strftime("%Y-%m-%d") if fe is not None and pd.notna(fe) else None,
+                    "first_bud": fb.strftime("%Y-%m-%d") if pd.notna(fb) else None,
+                    "dias":      dias,
+                }
+
+    def _avg_dias(m):
+        vals = [v["dias"] for v in m.values() if v.get("dias") is not None and v["dias"] >= 0]
+        return round(float(sum(vals) / len(vals)), 1) if vals else None
+
+    kpis["avg_dias_prod"]  = _avg_dias(prod_metrics)
+    kpis["avg_dias_cli"]   = _avg_dias(cli_metrics)
+    kpis["avg_dias_cruce"] = _avg_dias(cruce_metrics)
+
+    # ── Build enriched lists ───────────────────────────────────────────────
+    by_prod_list  = _by("ItemName",  status_col="producto_status")
+    by_cli_list   = _by("CardFName", status_col="cliente_status")
+    by_cruce_list = _by_cruce("ItemName", "CardFName")
+
+    for item in by_prod_list:
+        m = prod_metrics.get(item["n"], {})
+        item["first_si"] = m.get("first_si"); item["dias"] = m.get("dias")
+
+    for item in by_cli_list:
+        m = cli_metrics.get(item["n"], {})
+        item["first_si"] = m.get("first_si"); item["dias"] = m.get("dias")
+
+    for item in by_cruce_list:
+        m = cruce_metrics.get(item["prod"] + "|||" + item["cli"], {})
+        item["first_si"] = m.get("first_si"); item["dias"] = m.get("dias")
+
+    return {
+        "timeseries":        timeseries,
+        "kpis":              kpis,
+        "by_producto":       by_prod_list,
+        "by_cliente":        by_cli_list,
+        "by_marca":          _by("U_Marca"),
+        "by_categoria":      _by("U_Categoria"),
+        "by_kam":            _by("KAM"),
+        "by_canal":          _by("Canal de Venta"),
+        "by_cruce":          by_cruce_list,
+        "status":            status,
+        "filters": {
+            "Marca":  _uniq("U_Marca"),
+            "Cat":    _uniq("U_Categoria"),
+            "Card":   _uniq("CardFName"),
+            "KAM":    _uniq("KAM"),
+            "Canal":  _uniq("Canal de Venta"),
+        },
+        "last_updated": _state_budget.get("last_updated",""),
+    }

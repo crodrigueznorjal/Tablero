@@ -1,0 +1,137 @@
+    /* ================================================================
+     * MÓDULO: chat
+     * Asistente de BI embebido (Ollama phi3:mini).
+     * Modificar aquí: prompt, UI del chat, temas de conversación.
+     * Componentes: ChatWidget
+     * ================================================================ */
+    const _CHAT_API_BASE = window.location.port === "5500" ? "http://127.0.0.1:8000" : "";
+    const _chatFetch = (url, opts={}) => fetch(url, {credentials:"include", ...opts});
+    function ChatWidget({f,t}){
+      const[open,setOpen]=useState(false);
+      const[msgs,setMsgs]=useState([{role:"bot",text:"Hola, soy Aldito. Puedes preguntarme sobre ventas, productos, clientes, tendencias o KPIs del dashboard.",ts:0}]);
+      const[input,setInput]=useState("");
+      const[loading,setLoading]=useState(false);
+      const endRef=useRef(null);
+
+      useEffect(()=>{if(open&&endRef.current)endRef.current.scrollIntoView({behavior:"smooth"});},[msgs,open,loading]);
+
+      const send=async()=>{
+        const q=input.trim();
+        if(!q||loading)return;
+        setInput("");
+        setMsgs(p=>[...p,{role:"user",text:q,ts:Date.now()}]);
+        setLoading(true);
+        try{
+          const res=await _chatFetch(_CHAT_API_BASE+"/api/chat",{
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({question:q,filters:f})
+          });
+          const data=await res.json();
+          setMsgs(p=>[...p,{role:"bot",text:data.response||"Sin respuesta.",ts:Date.now()}]);
+        }catch(e){
+          setMsgs(p=>[...p,{role:"bot",text:"Error al conectar con el servidor. Verifica que el backend esté corriendo.",ts:Date.now()}]);
+        }finally{
+          setLoading(false);
+        }
+      };
+
+      const onKey=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}};
+      const nFiltros=Object.values(f).filter(Boolean).length;
+      const isDark=t===TH.dark;
+
+      return(
+        <div style={{position:"fixed",bottom:24,right:24,zIndex:1500,fontFamily:"'Montserrat',sans-serif"}}>
+          {/* Botón toggle */}
+          <div style={{display:"flex",justifyContent:"flex-end"}}>
+            <button type="button" onClick={()=>setOpen(o=>!o)} style={{width:56,height:56,borderRadius:"50%",background:"linear-gradient(135deg,#6C2BD9,#8B5CF6)",border:"none",cursor:"pointer",boxShadow:"0 4px 24px rgba(108,43,217,0.55)",display:"flex",alignItems:"center",justifyContent:"center",transition:"transform 0.2s",position:"relative"}}
+              onMouseEnter={e=>e.currentTarget.style.transform="scale(1.08)"}
+              onMouseLeave={e=>e.currentTarget.style.transform="scale(1)"}>
+              {open
+                ?<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFF" strokeWidth="2.5" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                :<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+              }
+              {!open&&nFiltros>0&&<div style={{position:"absolute",top:2,right:2,width:16,height:16,borderRadius:"50%",background:"#EF4444",border:"2px solid #FFF",fontSize:8,fontWeight:800,color:"#FFF",display:"flex",alignItems:"center",justifyContent:"center"}}>{nFiltros}</div>}
+            </button>
+          </div>
+
+          {/* Panel */}
+          {open&&(
+            <div style={{position:"absolute",bottom:68,right:0,width:370,maxWidth:"calc(100vw - 48px)",background:t.cd,borderRadius:18,boxShadow:"0 12px 48px rgba(0,0,0,0.28)",border:"1px solid "+t.bd,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+
+              {/* Header */}
+              <div style={{background:"linear-gradient(135deg,#4C1D95,#6C2BD9,#8B5CF6)",padding:"14px 18px",display:"flex",alignItems:"center",gap:10}}>
+                <div style={{width:36,height:36,borderRadius:"50%",background:"rgba(255,255,255,0.18)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFF" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6"/></svg>
+                </div>
+                <div style={{flex:1}}>
+                  <div style={{fontSize:13,fontWeight:700,color:"#FFF",letterSpacing:0.2}}>Aldito Analyst</div>
+                  <div style={{fontSize:9,color:"rgba(255,255,255,0.65)",marginTop:1}}>phi3:mini · datos en tiempo real</div>
+                </div>
+                {nFiltros>0&&<div style={{background:"rgba(255,255,255,0.2)",borderRadius:8,padding:"3px 10px",fontSize:10,fontWeight:700,color:"#FFF",letterSpacing:0.3}}>{nFiltros} filtro{nFiltros>1?"s":""}</div>}
+              </div>
+
+              {/* Mensajes */}
+              <div style={{flex:1,overflowY:"auto",padding:"14px 14px 6px",display:"flex",flexDirection:"column",gap:10,maxHeight:380,minHeight:120,scrollbarWidth:"thin"}}>
+                {msgs.map((m,i)=>(
+                  <div key={i} style={{display:"flex",flexDirection:"column",alignItems:m.role==="user"?"flex-end":"flex-start"}}>
+                    {m.role==="bot"&&<div style={{fontSize:9,color:t.t3,marginBottom:3,paddingLeft:4}}>Aldito</div>}
+                    <div style={{maxWidth:"88%",padding:"9px 13px",
+                      borderRadius:m.role==="user"?"14px 14px 4px 14px":"14px 14px 14px 4px",
+                      background:m.role==="user"?"linear-gradient(135deg,#6C2BD9,#8B5CF6)":isDark?"#252840":"#F3F4F8",
+                      color:m.role==="user"?"#FFF":t.tx,
+                      fontSize:12,lineHeight:1.65,
+                      border:m.role==="bot"?"1px solid "+t.bd:"none",
+                      boxShadow:"0 1px 6px rgba(0,0,0,0.07)",
+                      whiteSpace:"pre-wrap",wordBreak:"break-word"
+                    }}>{m.text}</div>
+                  </div>
+                ))}
+                {loading&&(
+                  <div style={{display:"flex",alignItems:"flex-start"}}>
+                    <div style={{padding:"10px 14px",borderRadius:"14px 14px 14px 4px",background:isDark?"#252840":"#F3F4F8",border:"1px solid "+t.bd,display:"flex",gap:5,alignItems:"center"}}>
+                      {[0,1,2].map(i=><div key={i} style={{width:7,height:7,borderRadius:"50%",background:"#8B5CF6",animationName:"chatBounce",animationDuration:"1.2s",animationTimingFunction:"ease",animationIterationCount:"infinite",animationDelay:i*0.18+"s"}}/>)}
+                    </div>
+                  </div>
+                )}
+                <div ref={endRef}/>
+              </div>
+
+              {/* Sugerencias rápidas */}
+              {msgs.length===1&&!loading&&(
+                <div style={{padding:"0 14px 10px",display:"flex",flexWrap:"wrap",gap:6}}>
+                  {["¿Cuál es el top producto?","Ventas por canal","¿Quién es el mejor KAM?","Tendencia mensual"].map(s=>(
+                    <button key={s} type="button" onClick={()=>{setInput(s);}}
+                      style={{padding:"4px 10px",borderRadius:20,border:"1px solid "+t.bd,background:"transparent",color:t.t2,fontSize:10,cursor:"pointer",fontFamily:"'Montserrat',sans-serif",transition:"all 0.15s"}}
+                      onMouseEnter={e=>{e.currentTarget.style.background=t.ac;e.currentTarget.style.color="#FFF";e.currentTarget.style.borderColor=t.ac;}}
+                      onMouseLeave={e=>{e.currentTarget.style.background="transparent";e.currentTarget.style.color=t.t2;e.currentTarget.style.borderColor=t.bd;}}>
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Input */}
+              <div style={{padding:"10px 12px 12px",borderTop:"1px solid "+t.bd,display:"flex",gap:8,alignItems:"flex-end"}}>
+                <textarea
+                  value={input}
+                  onChange={e=>setInput(e.target.value)}
+                  onKeyDown={onKey}
+                  placeholder="Pregunta sobre el dashboard..."
+                  rows={1}
+                  disabled={loading}
+                  style={{flex:1,padding:"9px 12px",borderRadius:10,border:"1px solid "+(input?t.ac:t.bd),background:t.bg,color:t.tx,fontSize:12,fontFamily:"'Montserrat',sans-serif",outline:"none",resize:"none",lineHeight:1.5,transition:"border-color 0.2s",maxHeight:80,overflowY:"auto"}}
+                />
+                <button type="button" onClick={send} disabled={loading||!input.trim()}
+                  style={{width:38,height:38,borderRadius:10,background:input.trim()&&!loading?"linear-gradient(135deg,#6C2BD9,#8B5CF6)":isDark?"#2D3348":"#E5E7EB",border:"none",cursor:input.trim()&&!loading?"pointer":"default",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,transition:"all 0.2s"}}>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={input.trim()&&!loading?"#FFF":t.t3} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                </button>
+              </div>
+
+            </div>
+          )}
+          <style>{`@keyframes chatBounce{0%,80%,100%{transform:translateY(0)}40%{transform:translateY(-5px)}}`}</style>
+        </div>
+      );
+    }
+

@@ -1,0 +1,476 @@
+"""
+transforms.py — Funciones puras de transformación y agregación
+
+Ninguna función aquí muta estado global.
+Dependencias: pandas, numpy, sqlalchemy, conexiones.py
+"""
+
+import os
+import unicodedata
+from urllib.parse import quote_plus
+from datetime import datetime, timedelta
+from typing import Optional
+
+import pandas as pd
+import numpy as np
+from sqlalchemy import create_engine
+
+# backend/ está un nivel arriba de services/
+_BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# ── Conexión SAP HANA (solo para cache de dims) ───────────────────────────
+_CACHE_HOURS_DIM = 24
+
+def _get_hana_engine():
+    _hana_user = os.environ.get("HANA_USER")
+    _hana_password = os.environ.get("HANA_PASSWORD")
+    _hana_host = os.environ.get("HANA_HOST")
+    _hana_port = os.environ.get("HANA_PORT")
+    if not all([_hana_user, _hana_password, _hana_host, _hana_port]):
+        missing = [k for k, v in {"HANA_USER": _hana_user, "HANA_PASSWORD": _hana_password,
+                                   "HANA_HOST": _hana_host, "HANA_PORT": _hana_port}.items() if not v]
+        raise RuntimeError(f"Variables de entorno HANA requeridas no configuradas: {', '.join(missing)}")
+    return create_engine(f"hana+hdbcli://{quote_plus(_hana_user)}:{quote_plus(_hana_password)}@{_hana_host}:{_hana_port}")
+
+_engine_hana = None
+
+
+def _get_or_create_hana_engine():
+    global _engine_hana
+    if _engine_hana is None:
+        _engine_hana = _get_hana_engine()
+    return _engine_hana
+
+
+def _cache_dim(name: str, query: str) -> pd.DataFrame:
+    """Lee parquet local si existe y es reciente; si no, baja de SAP HANA."""
+    base = _BACKEND_DIR
+    file = os.path.join(base, "data", f"{name}.parquet")
+    if os.path.exists(file):
+        mod = datetime.fromtimestamp(os.path.getmtime(file))
+        if datetime.now() - mod < timedelta(hours=_CACHE_HOURS_DIM):
+            print(f"⚡ {name} desde cache")
+            return pd.read_parquet(file)
+    print(f"🔄 {name} desde SAP HANA...")
+    df = pd.read_sql(query, _get_or_create_hana_engine())
+    df.to_parquet(file, index=False, compression="snappy")
+    print(f"   → {len(df):,} filas")
+    return df
+
+
+def _enrich_so(so: pd.DataFrame, dc: pd.DataFrame, dp: pd.DataFrame) -> pd.DataFrame:
+    """Une el parquet slim de SO con dimensiones de clientes y productos."""
+    dc = dc.copy(); dp = dp.copy()
+    dc.columns = dc.columns.str.strip()
+    dp.columns = dp.columns.str.strip()
+    dc = dc.rename(columns={"Canal de Venta": "Canal_Venta", "Tipo de Venta": "TipoVenta"})
+    cust_cols = [c for c in ["CardCode","CardName","CardFName","KAM","Canal_Venta","Negocio","TipoVenta","Giro"] if c in dc.columns]
+    prod_cols = [c for c in ["ItemCode","ItemName","U_Clasificacion","U_Marca","U_Submarca","U_Categoria","U_Subcategoria","U_Status"] if c in dp.columns]
+    so = so.merge(dc[cust_cols].drop_duplicates("CardCode"), left_on="cliente", right_on="CardCode", how="left")
+    so = so.merge(dp[prod_cols].drop_duplicates("ItemCode"), left_on="codigoSap", right_on="ItemCode", how="left")
+    so["FechaVenta"] = pd.to_datetime(so["FechaVenta"], errors="coerce")
+    cal = so["FechaVenta"].dt.isocalendar()
+    so["Ano"] = so["FechaVenta"].dt.year.fillna(0).astype(int)
+    so["Mes"] = so["FechaVenta"].dt.month.fillna(0).astype(int)
+    so["Dia"] = so["FechaVenta"].dt.day.fillna(0).astype(int)
+    so["Sem"] = cal.week.fillna(0).astype(int)
+    return so
+
+
+# ── Helpers numéricos / texto ─────────────────────────────────────────────
+def _safe_int(v, default=0):
+    try:
+        return default if pd.isna(v) else int(v)
+    except Exception:
+        return default
+
+def _safe_float(v, default=0.0):  # conversión segura a float
+    try:
+        return default if pd.isna(v) else float(v)
+    except Exception:
+        return default
+
+def _safe_str(v, default="Sin informacion"):  # conversión segura a str; None → default
+    if v is None:
+        return default
+    try:
+        return default if pd.isna(v) else str(v)
+    except Exception:
+        return str(v)
+
+def _get_col(row: dict, *names, default="Sin informacion"):  # busca key en dict ignorando case y variantes de nombre
+    for name in names:
+        for k, v in row.items():
+            if k.lower() == name.lower():
+                return default if (not isinstance(v, str) and pd.isna(v)) else v
+    return default
+
+
+# ── Dim_places — estrella geográfica para Sell OUT ────────────────────────
+_MAP_ESTADOS = {
+    "CDMX":"CIUDAD DE MEXICO","DF":"CIUDAD DE MEXICO",
+    "NLE":"NUEVO LEON","NL":"NUEVO LEON",
+    "COA":"COAHUILA","CHH":"CHIHUAHUA","GUA":"GUANAJUATO",
+    "MEX":"ESTADO DE MEXICO","JAL":"JALISCO","ROO":"QUINTANA ROO",
+    "BCS":"BAJA CALIFORNIA SUR","BC":"BAJA CALIFORNIA",
+    "SIN":"SINALOA","SON":"SONORA","VER":"VERACRUZ","PUE":"PUEBLA",
+    "TAM":"TAMAULIPAS","SLP":"SAN LUIS POTOSI","HID":"HIDALGO",
+    "QUE":"QUERETARO","TAB":"TABASCO","YUC":"YUCATAN","OAX":"OAXACA",
+    "COL":"COLIMA","ZAC":"ZACATECAS","DUR":"DURANGO","AGU":"AGUASCALIENTES",
+    "NAY":"NAYARIT","MOR":"MORELOS","MIC":"MICHOACAN","CAM":"CAMPECHE",
+    "TLA":"TLAXCALA","CHP":"CHIAPAS","GRO":"GUERRERO",
+}
+_CAT_CIUDADES = {
+    "MONTERREY":"NUEVO LEON","GUADALAJARA":"JALISCO",
+    "TIJUANA":"BAJA CALIFORNIA","MEXICALI":"BAJA CALIFORNIA",
+    "SALTILLO":"COAHUILA","TORREON":"COAHUILA","LEON":"GUANAJUATO",
+    "MERIDA":"YUCATAN","CANCUN":"QUINTANA ROO","PUEBLA":"PUEBLA",
+    "QUERETARO":"QUERETARO","HERMOSILLO":"SONORA",
+    "CULIACAN":"SINALOA","MAZATLAN":"SINALOA",
+    "TOLUCA":"ESTADO DE MEXICO","ECATEPEC":"ESTADO DE MEXICO",
+    "NEZAHUALCOYOTL":"ESTADO DE MEXICO",
+}
+
+def _limpiar_texto(texto):
+    if pd.isna(texto):
+        return None
+    try:
+        texto = texto.encode("latin1").decode("utf-8")
+    except Exception:
+        pass
+    texto = texto.upper()
+    texto = unicodedata.normalize("NFKD", texto)
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+    return texto.strip()
+
+def _separar_ciudad_estado(texto):  # divide "Ciudad Estado" o "Ciudad, Estado" en tupla (ciudad, estado)
+    if not texto:
+        return None, None
+    if "," in texto:
+        c, e = texto.split(",", 1)
+        return c.strip(), e.strip()
+    palabras = texto.split()
+    if len(palabras) >= 2:
+        return " ".join(palabras[:-1]), palabras[-1]
+    return texto, None
+
+def _corregir_ciudad_estado(ciudad, estado):  # normaliza estado con mapa canónico; devuelve (estado_std, es_valido)
+    estado_std = _MAP_ESTADOS.get(estado, estado)
+    if ciudad in _CAT_CIUDADES:
+        estado_correcto = _CAT_CIUDADES[ciudad]
+        if estado_std != estado_correcto:
+            return estado_correcto, False
+        return estado_std, True
+    return estado_std, None
+
+def _crear_dim_places(df: pd.DataFrame) -> pd.DataFrame:  # construye dim geográfica: PlaceID, Ciudad, Estado, EstadoStd, Pais
+    dim = df[["CiudadEstado"]].drop_duplicates().copy()
+    dim["CiudadEstadoRaw"] = dim["CiudadEstado"]
+    dim["CiudadEstado"] = dim["CiudadEstado"].apply(_limpiar_texto)
+    dim = dim[dim["CiudadEstado"].notna() & ~dim["CiudadEstado"].isin(["NA", "", "NONE"])]
+    split = dim["CiudadEstado"].apply(lambda x: pd.Series(_separar_ciudad_estado(x)))
+    dim["Ciudad"] = split[0]
+    dim["Estado"] = split[1]
+    resultado = dim.apply(
+        lambda row: _corregir_ciudad_estado(row["Ciudad"], row["Estado"]),
+        axis=1,
+    )
+    dim["EstadoStd"] = [r[0] for r in resultado]
+    dim["EsValido"] = [r[1] for r in resultado]
+    dim["Pais"] = "MEXICO"
+    dim["PlaceID"] = range(1, len(dim) + 1)
+    return dim[["PlaceID","CiudadEstadoRaw","Ciudad","Estado","EstadoStd","Pais","EsValido"]].reset_index(drop=True)
+
+
+# ── Normalización Sell IN ─────────────────────────────────────────────────
+def _normalize_sell_in(si: pd.DataFrame, dc: pd.DataFrame = None, dp: pd.DataFrame = None) -> pd.DataFrame:
+    """Slim 10-col parquet — solo columnas transaccionales.
+    dc y dp se aceptan pero se ignoran; el enriquecimiento ocurre en _enrich_si al cargar."""
+    si = si.copy()
+    si.columns = si.columns.str.lower().str.strip()
+    for col in si.select_dtypes(include="number").columns:
+        si[col] = si[col].fillna(0)
+    return pd.DataFrame({
+        "Ano":      pd.to_numeric(si.get("anio",   0), errors="coerce").fillna(0).astype(int),
+        "Mes":      pd.to_numeric(si.get("mes_num",0), errors="coerce").fillna(0).astype(int),
+        "Dia":      pd.to_numeric(si.get("dia",    1), errors="coerce").fillna(1).astype(int),
+        "Sem":      pd.to_numeric(si.get("semana", 1), errors="coerce").fillna(1).astype(int),
+        "ItemCode": si.get("itemcode",  pd.Series("", index=si.index)).astype(str).str.strip(),
+        "CardCode": si.get("cardcode",  pd.Series("", index=si.index)).astype(str).str.strip(),
+        "QTY":      pd.to_numeric(si.get("canidad",   0), errors="coerce").fillna(0),
+        "FP":       pd.to_numeric(si.get("fullprice", 0), errors="coerce").fillna(0),
+        "Doc":      si.get("docnum",    pd.Series("", index=si.index)).astype(str).str.strip(),
+        "Ciudad":   (si["cuidad"] if "cuidad" in si.columns else si["ciudad"] if "ciudad" in si.columns else pd.Series("", index=si.index)).astype(str).str.strip(),
+    })
+
+
+def _enrich_si(si: pd.DataFrame, dc: pd.DataFrame, dp: pd.DataFrame) -> pd.DataFrame:
+    """Une SI slim con dim_customers y dim_products → df completo para la API."""
+    si = si.copy(); dc = dc.copy(); dp = dp.copy()
+    si.columns = si.columns.str.lower().str.strip()
+    dc.columns = dc.columns.str.lower().str.strip()
+    dp.columns = dp.columns.str.lower().str.strip()
+
+    if "cardcode" in dc.columns:
+        dc_want = [c for c in ["cardcode","cardname","cardfname","kam","canal de venta","negocio","giro"] if c in dc.columns]
+        si = si.merge(dc[dc_want].drop_duplicates("cardcode"), on="cardcode", how="left")
+
+    if "itemcode" in dp.columns:
+        dp_want = [c for c in ["itemcode","itemname","u_marca","u_submarca","u_categoria","u_subcategoria","u_canal_venta","u_status"] if c in dp.columns]
+        si = si.merge(dp[dp_want].drop_duplicates("itemcode"), on="itemcode", how="left")
+
+    for col in si.select_dtypes(include="object").columns:
+        si[col] = si[col].fillna("Sin informacion")
+    for col in si.select_dtypes(include="number").columns:
+        si[col] = si[col].fillna(0)
+
+    return pd.DataFrame({
+        "Ano":       si["ano"].astype(int),
+        "Mes":       si["mes"].astype(int),
+        "Dia":       si["dia"].astype(int),
+        "Sem":       si["sem"].astype(int),
+        "ItemCode":  si["itemcode"].astype(str).str.strip(),
+        "ItemName":  si.get("itemname",   "Sin informacion").astype(str),
+        "Cat":       si.get("u_categoria",    "Sin informacion").astype(str),
+        "Sub":       si.get("u_subcategoria", "Sin informacion").astype(str),
+        "Card":      si.get("cardname",  "Sin informacion").astype(str),
+        "CardFName": si.get("cardfname", "Sin informacion").astype(str),
+        "CardCode":  si["cardcode"].astype(str).str.strip(),
+        "KAM":       si.get("kam",       "Sin informacion").astype(str),
+        "QTY":       pd.to_numeric(si["qty"], errors="coerce").fillna(0),
+        "FP":        pd.to_numeric(si["fp"],  errors="coerce").fillna(0),
+        "Doc":       si["doc"].astype(str).str.strip(),
+        "Canal":     si.get("u_canal_venta",  "Sin informacion").astype(str),
+        "Negocio":   si.get("negocio",   "Sin informacion").astype(str),
+        "Giro":      si.get("giro",      "Sin informacion").astype(str),
+        "CanalDC":   si.get("canal de venta", "Sin informacion").astype(str),
+        "Marca":     si.get("u_marca",    "Sin informacion").astype(str),
+        "Submarca":  si.get("u_submarca", "Sin informacion").astype(str),
+        "ProdStatus":si.get("u_status",   "Sin informacion").astype(str),
+        "Ciudad":    si["ciudad"].astype(str).str.strip(),
+    })
+
+
+# ── Normalización Sell OUT ────────────────────────────────────────────────
+def _normalize_sell_out(raw: pd.DataFrame) -> pd.DataFrame:
+    df = raw.copy()
+
+    if "FechaVenta" in df.columns and "Anio" not in df.columns and "Ano" not in df.columns:
+        df["FechaVenta"] = pd.to_datetime(df["FechaVenta"], errors="coerce")
+        cal = df["FechaVenta"].dt.isocalendar()
+        df["Anio"]   = df["FechaVenta"].dt.year
+        df["Mes"]    = df["FechaVenta"].dt.month
+        df["Dia"]    = df["FechaVenta"].dt.day
+        df["Semana"] = cal.week.astype("Int64")
+
+    rename = {
+        "Anio":           "Ano",
+        "Semana":         "Sem",
+        "NombreArticulo": "ItemName",
+        "CodigoSAP":      "ItemCode",
+        "CodigoSap":      "ItemCode",   # variante PascalCase del parquet MySQL
+        "Categoria":      "Cat",
+        "Subcategoria":   "Sub",
+        "NoTienda":       "Doc",
+        "CanalVenta":     "Canal",
+        "TipoCliente":    "Negocio",
+        "Estado":         "Giro",
+        "Clasificacion":  "ProdStatus",
+        "VentaUnidades":  "QTY",
+        "VentaImporte":   "FP",
+        "U_Categoria":    "Cat",
+        "U_Subcategoria": "Sub",
+        "U_Marca":        "Marca",
+        "U_Submarca":     "Submarca",
+        "U_Status":       "ProdStatus",
+        "U_Clasificacion":"Clasif",
+        "Canal_Venta":    "Canal",
+    }
+    df = df.rename(columns={k: v for k, v in rename.items() if k in df.columns})
+
+    if "FP" not in df.columns:
+        if "QTY" in df.columns:
+            df["FP"] = df["QTY"]
+        elif "VentaUnidades" in df.columns:
+            df["FP"] = df["VentaUnidades"]
+            df["QTY"] = df["VentaUnidades"]
+
+    if "Doc" not in df.columns:
+        for c in ["Ano", "Mes", "Dia"]:
+            if c not in df.columns:
+                df[c] = 0
+        src = df.get("cliente", df.get("CardCode", pd.Series(["x"] * len(df))))
+        df["Doc"] = src.astype(str) + "_" + df["Ano"].astype(str) + "_" + df["Mes"].astype(str) + "_" + df["Dia"].astype(str)
+
+    if "Card" not in df.columns:
+        for src in ["CardFName", "NombreCliente", "CardName"]:
+            if src in df.columns:
+                df["Card"] = df[src]
+                break
+        else:
+            df["Card"] = "Sin informacion"
+
+    if "CardCode" not in df.columns:
+        df["CardCode"] = df["cliente"] if "cliente" in df.columns else ""
+    if "KAM" not in df.columns:
+        df["KAM"] = "Sin informacion"
+    if "Marca" not in df.columns:
+        df["Marca"] = "Sin informacion"
+    if "Submarca" not in df.columns:
+        df["Submarca"] = "Sin informacion"
+
+    for col in df.select_dtypes(include="object").columns:
+        df[col] = df[col].fillna("Sin informacion")
+    for col in df.select_dtypes(include="number").columns:
+        df[col] = df[col].fillna(0)
+
+    for col in ["Ano", "Mes", "Dia", "Sem"]:
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0).astype(int)
+
+    return df
+
+
+# ── Filtros ───────────────────────────────────────────────────────────────
+def _apply_df_filters(df: pd.DataFrame, params: dict) -> pd.DataFrame:
+    int_fields = {"Ano", "Mes", "Dia", "Sem"}
+    str_fields = {"Canal", "Card", "KAM", "Cat", "Sub", "Marca",
+                  "Submarca", "ProdStatus", "Negocio", "Giro"}
+
+    conditions = []
+    for field in int_fields:
+        val = params.get(field)
+        if val is not None and field in df.columns:
+            conditions.append(df[field] == int(val))
+
+    for field in str_fields:
+        val = params.get(field)
+        if val is not None and field in df.columns:
+            conditions.append(df[field] == str(val))
+
+    item = params.get("Item")
+    if item is not None:
+        for col in ["ItemName", "ItemCode"]:
+            if col in df.columns:
+                conditions.append(df[col] == str(item))
+                break
+
+    if not conditions:
+        return df
+    mask = conditions[0]
+    for c in conditions[1:]:
+        mask = mask & c
+    return df[mask]
+
+
+# ── Aggregation ───────────────────────────────────────────────────────────
+def _build_aggregate(df: pd.DataFrame, last_updated, dim_places=None) -> dict:
+    if df is None or len(df) == 0:
+        return {
+            "timeseries": [], "customers": [], "heatmap": [],
+            "kam": [], "canal": [], "cat": [], "marca": [],
+            "status": [], "products": [], "geography": [], "filters": {},
+            "cli_period": {},
+            "last_updated": last_updated, "loading": False, "count": 0
+        }
+
+    def safe_grp(by_cols, agg_dict):
+        cols_present = [c for c in by_cols if c in df.columns]
+        if not cols_present:
+            return []
+        try:
+            result = (df.groupby(cols_present, as_index=False)
+                        .agg(**{k: v for k, v in agg_dict.items()}))
+            for col in result.select_dtypes(include="object").columns:
+                result[col] = result[col].fillna("Sin informacion")
+            for col in result.select_dtypes(include="number").columns:
+                result[col] = result[col].fillna(0)
+            for col in result.select_dtypes(include=["int64","Int64"]).columns:
+                result[col] = result[col].astype(int)
+            for col in result.select_dtypes(include=["float64","float32"]).columns:
+                result[col] = result[col].round(2)
+            return result.to_dict("records")
+        except Exception as e:
+            print(f"[agg] Error en groupby {by_cols}: {e}")
+            return []
+
+    timeseries = safe_grp(
+        ["Ano", "Sem", "Mes"],
+        {"FP": ("FP", "sum"), "pedidos": ("Doc", "nunique"),
+         "clientes": ("Card", "nunique"), "productos": ("ItemName", "nunique")}
+    )
+    timeseries = sorted(timeseries, key=lambda r: (r.get("Ano",0), r.get("Sem",0)))
+
+    customers = safe_grp(
+        ["Card", "CardCode", "CardFName", "Ano", "Sem", "Mes"],
+        {"FP": ("FP", "sum"), "pedidos": ("Doc", "nunique")}
+    )
+    heatmap = safe_grp(["Ano", "Mes", "Dia"], {"FP": ("FP", "sum")})
+    kam     = safe_grp(["KAM", "Ano", "Sem", "Mes"],
+                       {"FP": ("FP", "sum"), "clientes": ("Card", "nunique"), "pedidos": ("Doc", "nunique")})
+    canal   = safe_grp(["Canal", "Ano", "Sem", "Mes"], {"FP": ("FP", "sum")})
+    cat     = safe_grp(["Cat", "Sub", "Ano", "Sem", "Mes"],
+                       {"FP": ("FP", "sum"), "pedidos": ("Doc", "nunique")})
+    marca   = safe_grp(["Marca", "Submarca", "Ano", "Sem", "Mes"], {"FP": ("FP", "sum")})
+    status  = safe_grp(["ProdStatus", "Ano", "Sem", "Mes"], {"FP": ("FP", "sum")})
+    products = safe_grp(
+        ["ItemName", "ItemCode", "Cat", "Sub", "Marca", "Submarca", "ProdStatus", "Clasif", "Ano", "Sem", "Mes"],
+        {"FP": ("FP", "sum"), "QTY": ("QTY", "sum"), "clientes": ("Card", "nunique"), "pedidos": ("Doc", "nunique")}
+    )
+
+    geography = []
+    if "CiudadEstado" in df.columns:
+        try:
+            dim_pl = dim_places if dim_places is not None else _crear_dim_places(df)
+            df_geo = df.merge(dim_pl, left_on="CiudadEstado", right_on="CiudadEstadoRaw", how="left")
+            grp_cols = ["Ciudad", "Estado", "EstadoStd", "Pais"]
+            geo_agg = (
+                df_geo[df_geo["Ciudad"].notna()]
+                .pipe(lambda d: d[d["Ciudad"] != ""])
+                .groupby(grp_cols, as_index=False)
+                .agg(FP=("FP", "sum"), QTY=("QTY", "sum"))
+            )
+            for col in geo_agg.select_dtypes(include=["int64", "Int64"]).columns:
+                geo_agg[col] = geo_agg[col].astype(int)
+            for col in geo_agg.select_dtypes(include=["float64", "float32"]).columns:
+                geo_agg[col] = geo_agg[col].round(2)
+            geography = geo_agg.to_dict("records")
+        except Exception as _ge:
+            print(f"[geo] Error creando Dim_places: {_ge}")
+
+    str_cols = ["Canal", "Card", "KAM", "Cat", "Sub", "Marca",
+                "Submarca", "ProdStatus", "Negocio", "Giro", "ItemName"]
+    filters: dict = {}
+    for col in str_cols:
+        if col in df.columns:
+            vals = sorted([
+                str(v) for v in df[col].dropna().unique()
+                if v and str(v) not in ("Sin informacion", "nan", "")
+            ])
+            filters[col] = vals
+
+    cli_period: dict = {}
+    if "CardCode" in df.columns and "Ano" in df.columns:
+        try:
+            if "Sem" in df.columns:
+                for (ano, sem), grp in df.groupby(["Ano", "Sem"]):
+                    cli_period[f"w_{int(ano)*100+int(sem)}"] = int(grp["CardCode"].nunique())
+            if "Mes" in df.columns:
+                for (ano, mes), grp in df.groupby(["Ano", "Mes"]):
+                    cli_period[f"m_{int(ano)*100+int(mes)}"] = int(grp["CardCode"].nunique())
+                df_q = df[["Ano", "Mes", "CardCode"]].copy()
+                df_q["_Q"] = ((df_q["Mes"] - 1) // 3 + 1).astype(int)
+                for (ano, q), grp in df_q.groupby(["Ano", "_Q"]):
+                    cli_period[f"q_{int(ano)*10+int(q)}"] = int(grp["CardCode"].nunique())
+            for ano, grp in df.groupby("Ano"):
+                cli_period[f"y_{int(ano)}"] = int(grp["CardCode"].nunique())
+        except Exception as _e:
+            print(f"[cli_period] Error: {_e}")
+
+    return {
+        "timeseries": timeseries, "customers": customers, "heatmap": heatmap,
+        "kam": kam, "canal": canal, "cat": cat, "marca": marca,
+        "status": status, "products": products, "geography": geography,
+        "filters": filters, "cli_period": cli_period,
+        "last_updated": last_updated, "loading": False, "count": len(df),
+    }

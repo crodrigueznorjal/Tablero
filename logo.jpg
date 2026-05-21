@@ -1,0 +1,1199 @@
+    /* ================================================================
+     * MÓDULO: shared-ui
+     * Componentes genéricos reutilizables en todos los módulos.
+     * Modificar aquí para cambiar: KPI cards, barra temporal, tooltip,
+     * gráficas de área (Ar), scatter (Sc/ScSO), pareto (Pa), CP.
+     * ================================================================ */
+    function Tp({x,y,c,t}){
+      const z=parseFloat(getComputedStyle(document.documentElement).zoom)||1;
+      return c?<div style={{position:"fixed",left:x/z+8,top:y/z-10,background:t.tb,color:t.tt,padding:"6px 10px",borderRadius:7,fontSize:11.5,fontWeight:500,pointerEvents:"none",zIndex:9999,boxShadow:"0 4px 12px rgba(0,0,0,0.18)",maxWidth:240,lineHeight:1.5}}>{c}</div>:null;
+    }
+
+    function Kpi({tl,sv,pv,fn,t,prevLb,wow,vsp,popLb,hasPrev}){
+      const barPct=pv>0?Math.min(sv/pv,2):1;
+      const svStr=fn(sv),pvStr=fn(pv);
+      const fs=svStr.length>13?9:svStr.length>10?10:svStr.length>8?12:14;
+      const numStyle={fontFamily:"'Montserrat',sans-serif",fontWeight:400,letterSpacing:"-0.4px",fontVariantNumeric:"tabular-nums"};
+      return<div className="kpi-card" style={{background:t.cd,backdropFilter:t.bf,WebkitBackdropFilter:t.bf,borderRadius:13,padding:"10px 13px",boxShadow:t.sh,border:"1px solid "+t.bd,flex:1,minWidth:128}}>
+        <div style={{fontSize:8,color:t.t3,marginBottom:5,fontWeight:400,textTransform:"uppercase",letterSpacing:"0.12em"}}>{tl}</div>
+        <div style={{...numStyle,fontSize:fs,color:t.tx,lineHeight:1.05,marginBottom:2}}>{svStr}</div>
+        <div style={{height:2,borderRadius:4,background:t.bs,margin:"6px 0 5px",overflow:"hidden"}}>
+          <div style={{height:"100%",borderRadius:4,width:Math.min(barPct*100,100)+"%",background:"linear-gradient(to right,#FF8A1F,#E94A0E 55%,#5C1A00)",transition:"width 0.7s cubic-bezier(0.4,0,0.2,1)"}}/>
+        </div>
+        <div style={{fontSize:7,color:t.t3,marginBottom:2,textTransform:"uppercase",letterSpacing:"0.6px",fontWeight:400}}>{prevLb||"Período anterior"}</div>
+        <div style={{...numStyle,fontSize:10,color:t.t2,fontWeight:400}}>{pvStr}</div>
+        {hasPrev&&wow!=null&&<div style={{display:"flex",gap:4,marginTop:3,flexWrap:"wrap"}}>
+          <span style={{fontSize:7,color:wow>=0?"#10B981":"#EF4444",background:wow>=0?"rgba(16,185,129,0.08)":"rgba(239,68,68,0.08)",borderRadius:5,padding:"2px 5px",border:"1px solid "+(wow>=0?"rgba(16,185,129,0.2)":"rgba(239,68,68,0.2)")}}>{popLb}: {wow>=0?"+":""}{(wow*100).toFixed(1)}%</span>
+          {vsp!=null&&<span style={{fontSize:7,color:vsp>=0?"#10B981":"#EF4444",background:vsp>=0?"rgba(16,185,129,0.08)":"rgba(239,68,68,0.08)",borderRadius:5,padding:"2px 5px",border:"1px solid "+(vsp>=0?"rgba(16,185,129,0.2)":"rgba(239,68,68,0.2)")}}> vs prom: {vsp>=0?"+":""}{(vsp*100).toFixed(1)}%</span>}
+        </div>}
+      </div>;}
+
+    function KpiEnProceso({tl,t}){
+      return<div className="kpi-card" style={{background:t.cd,backdropFilter:t.bf,WebkitBackdropFilter:t.bf,borderRadius:16,padding:"18px 20px",boxShadow:t.sh,border:"1px solid rgba(180,83,9,0.22)",flex:1,minWidth:160}}>
+        <div style={{fontSize:10,color:t.t3,marginBottom:10,fontWeight:600,textTransform:"uppercase",letterSpacing:"0.9px"}}>{tl}</div>
+        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:2}}>
+          <span style={{fontSize:20,fontWeight:800,color:"#D97706",letterSpacing:"-0.6px"}}>—</span>
+          <span style={{fontSize:10,fontWeight:600,color:"#D97706",background:"rgba(217,119,6,0.1)",borderRadius:8,padding:"3px 9px",border:"1px solid rgba(217,119,6,0.2)"}}>En proceso</span>
+        </div>
+        <div style={{height:3,borderRadius:4,background:t.bs,margin:"12px 0 10px",overflow:"hidden"}}>
+          <div style={{height:"100%",borderRadius:4,width:"38%",background:"linear-gradient(90deg,#B45309,#D97706)"}}/>
+        </div>
+        <div style={{fontSize:9.5,color:t.t3,fontWeight:500}}>Próximamente disponible</div>
+      </div>;}
+
+    const FsCtx=React.createContext(null);
+    function FullscreenWrapper({children,t,cdStyle,xStyle={}}){
+      const[fs,setFs]=useState(false);
+      useEffect(()=>{document.body.style.overflow=fs?"hidden":"";return()=>{document.body.style.overflow="";};},[fs]);
+      const closeSvg=<svg width="12"height="12"viewBox="0 0 24 24"fill="none"stroke="currentColor"strokeWidth="2.5"strokeLinecap="round"><line x1="18"y1="6"x2="6"y2="18"/><line x1="6"y1="6"x2="18"y2="18"/></svg>;
+      const btnB={border:"1px solid "+t.bd,borderRadius:6,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",padding:0,fontFamily:"inherit"};
+      if(fs)return<FsCtx.Provider value={setFs}>
+        <div style={{...cdStyle,...xStyle,opacity:0.25,pointerEvents:"none",minHeight:160}}/>
+        <div style={{position:"fixed",inset:0,zIndex:5000,background:"rgba(0,0,0,0.82)",backdropFilter:"blur(4px)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}onClick={e=>{if(e.target===e.currentTarget)setFs(false);}}>
+          <div style={{background:t.cd,borderRadius:18,padding:30,border:"1px solid "+t.bd,width:"94vw",maxWidth:1500,maxHeight:"94vh",overflowY:"auto",position:"relative",boxShadow:"0 24px 80px rgba(0,0,0,0.5)"}}>
+            <button onClick={()=>setFs(false)}style={{...btnB,position:"absolute",top:10,right:10,width:28,height:28,background:t.nb,color:t.t2}}>{closeSvg}</button>
+            {children}
+          </div>
+        </div>
+      </FsCtx.Provider>;
+      return<FsCtx.Provider value={setFs}><div style={{...cdStyle,...xStyle,position:"relative"}}>{children}</div></FsCtx.Provider>;
+    }
+
+    function KR({tiCur,tiPrev,tiAll,gran,tiPrevKey,rangeMode,t,metricLabel,isCurrency,soMode,cliPeriod}){
+      const k=useMemo(()=>{
+        /* calc ahora soporta tanto registros crudos como registros pre-agregados del backend */
+        const cpLookup=(recs)=>{if(!soMode||!cliPeriod||!recs.length)return null;const r0=recs[0];const px=gran==='week'?'w_':gran==='month'?'m_':gran==='quarter'?'q_':'y_';const key=gran==='week'?r0.Ano*100+r0.Sem:gran==='month'?r0.Ano*100+r0.Mes:gran==='quarter'?r0.Ano*10+Math.ceil(r0.Mes/3):r0.Ano;const v=cliPeriod[px+key];return v!=null?v:null;};
+        const calc=recs=>({
+          fp:recs.reduce((s,r)=>s+r.FP,0),
+          doc:recs.reduce((s,r)=>s+(r.pedidos!=null?r.pedidos:(r.Doc?1:0)),0),
+          cli:(()=>{const v=cpLookup(recs);if(v!=null)return v;return new Set(recs.map(r=>r.Card||r.CardCode).filter(Boolean)).size||recs.reduce((s,r)=>s+(r.clientes!=null?r.clientes:1),0);})(),
+          pr:recs.reduce((s,r)=>s+(r.productos!=null?r.productos:1),0)
+        });
+        const cur=calc(tiCur),prv=calc(tiPrev);
+        cur.tkt=cur.doc?cur.fp/cur.doc:0;prv.tkt=prv.doc?prv.fp/prv.doc:0;
+        const curPK=tiCur.length?getPK(tiCur[0],gran):null;
+        const pm={};
+        /* vs Prom = promedio de todos los períodos ANTERIORES al actual (no futuros) */
+        tiAll.forEach(r=>{const pk=getPK(r,gran);if(curPK!==null&&pk>=curPK)return;if(!pm[pk])pm[pk]={fp:0,doc:0,cli:0,pr:0,_cs:new Set()};pm[pk].fp+=r.FP;pm[pk].doc+=(r.pedidos!=null?r.pedidos:(r.Doc?1:0));if(r.Card||r.CardCode)pm[pk]._cs.add(r.Card||r.CardCode);else pm[pk].cli+=(r.clientes!=null?r.clientes:1);pm[pk].pr+=(r.productos!=null?r.productos:1);});
+        const cpPx=soMode&&cliPeriod?(gran==='week'?'w_':gran==='month'?'m_':gran==='quarter'?'q_':'y_'):null;
+        Object.entries(pm).forEach(([pk,p])=>{if(cpPx){const v=cliPeriod[cpPx+pk];if(v!=null){p.cli=v;return;}}if(p._cs.size>0)p.cli=p._cs.size;});
+        const pv=Object.values(pm),nP=pv.length;
+        const avg=nP>0?{fp:pv.reduce((s,v)=>s+v.fp,0)/nP,doc:pv.reduce((s,v)=>s+v.doc,0)/nP,cli:pv.reduce((s,v)=>s+v.cli,0)/nP,pr:pv.reduce((s,v)=>s+v.pr,0)/nP}:{fp:0,doc:0,cli:0,pr:0};
+        avg.tkt=avg.doc?avg.fp/avg.doc:0;
+        const wd=(a,b)=>b?(a-b)/b:0;
+        const gT=rangeMode?"Período":gran==="week"?"Semanal":gran==="month"?"Mensual":gran==="quarter"?"Trimestral":"Anual";
+        const popLb=rangeMode?"vs Año Ant.":gran==="week"?"WoW":gran==="month"?"MoM":gran==="quarter"?"QoQ":"YoY";
+        const prevLb=fmtPK(tiPrevKey,gran);
+        const prevMes=tiPrev.length?tiPrev[0].Mes:null;
+        const wowDetail=rangeMode?"mismo período año anterior":(tiPrevKey!==null?(gran==="year"?"Año "+tiPrevKey:gran==="month"?(MOF[(tiPrevKey%100)-1]||"Mes "+(tiPrevKey%100))+" "+Math.floor(tiPrevKey/100):gran==="quarter"?"Q"+(tiPrevKey%10)+" "+Math.floor(tiPrevKey/10):"Sem "+(tiPrevKey%100)+(prevMes?" del Mes "+prevMes:"")+" del "+Math.floor(tiPrevKey/100)):"período anterior");
+        /* hasPrev: solo hay comparativo si existe período anterior Y hay datos históricos anteriores */
+        const hasPrev=tiPrevKey!==null&&nP>0;
+        return[
+          {k:"f",tl:(metricLabel||"Facturación")+" "+gT,sv:cur.fp,pv:prv.fp,wow:wd(cur.fp,prv.fp),vsp:wd(cur.fp,avg.fp),fn:isCurrency===false?FN:F$,popLb,prevLb,wowDetail,hasPrev},
+          {k:"p",tl:(soMode?"Tiendas":"Pedidos")+" "+gT,sv:cur.doc,pv:prv.doc,wow:wd(cur.doc,prv.doc),vsp:wd(cur.doc,avg.doc),fn:FN,popLb,prevLb,wowDetail,hasPrev},
+          {k:"c",tl:(soMode?"Clientes que nos reportan":"Clientes")+" "+gT,sv:cur.cli,pv:prv.cli,wow:wd(cur.cli,prv.cli),vsp:wd(cur.cli,avg.cli),fn:FN,popLb,prevLb,wowDetail,hasPrev},
+          {k:"t",tl:soMode?"Unidades Corregidas":(isCurrency===false?"Und. por Cliente":"Ticket promedio"),sv:cur.tkt,pv:prv.tkt,wow:wd(cur.tkt,prv.tkt),vsp:wd(cur.tkt,avg.tkt),fn:isCurrency===false?FN:F$,popLb,prevLb,wowDetail,hasPrev},
+          {k:"r",tl:(soMode?"Cant. Productos Únicos":"Productos")+" "+gT,sv:cur.pr,pv:prv.pr,wow:wd(cur.pr,prv.pr),vsp:wd(cur.pr,avg.pr),fn:FN,popLb,prevLb,wowDetail,hasPrev},
+        ];
+      },[tiCur,tiPrev,tiAll,gran,tiPrevKey]);
+      return<div style={{display:"flex",gap:10,marginBottom:12,flexWrap:"wrap"}}>{k.map(i=>i.k==="t"&&soMode?null:<Kpi key={i.k}{...i}t={t}/>)}</div>;}
+
+    function TimeBar({ti,setTi,tiPeriods,tiCurKey,tiPrevKey,t,embedded=false}){
+      const grans=[{id:"week",lb:"Semanal"},{id:"month",lb:"Mensual",cfg:"showMonthly"},{id:"quarter",lb:"Trimestral",cfg:"showQuarterly"},{id:"year",lb:"Anual"}].filter(g=>!g.cfg||CONFIG[g.cfg]);
+      const isRange=ti.rangeMode;
+      const mob=window.innerWidth<=768;
+      const[calOpen,setCalOpen]=useState(false);
+      const[granOpen,setGranOpen]=useState(false);
+      const calRef=useRef(null);
+      const granRef=useRef(null);
+      const setGran=g=>setTi({gran:g,curKey:null,prevKey:null,rangeMode:false});
+      const toggleRange=()=>setTi(p=>({...p,rangeMode:!p.rangeMode}));
+      const n=tiPeriods.length;
+      const maxIdx=n-1;
+      const curIdx=tiPeriods.indexOf(tiCurKey);
+      const prevIdx=tiPeriods.indexOf(tiPrevKey);
+      const sMax=curIdx>=0?curIdx:maxIdx;
+      const sMin=prevIdx>=0&&prevIdx<sMax?prevIdx:Math.max(0,sMax-1);
+      const canPrev=sMax>0;
+      const canNext=sMax<maxIdx;
+      const go=d=>{const ni=sMax+d;if(ni<0||ni>maxIdx)return;setTi(p=>({...p,curKey:tiPeriods[ni],prevKey:ni>0?tiPeriods[ni-1]:null}));};
+      const onMax=v=>{const i=+v;if(i>sMin&&i<=maxIdx)setTi(p=>({...p,curKey:tiPeriods[i]}));else if(i===sMin&&i>=0)setTi(p=>({...p,curKey:tiPeriods[i],prevKey:i>0?tiPeriods[i-1]:null}));};
+      const onMin=v=>{const i=+v;if(i>=0&&i<sMax)setTi(p=>({...p,prevKey:tiPeriods[i],rangeMode:true}));};
+      const pct=v=>maxIdx>0?(v/maxIdx)*100:0;
+      const curLb=fmtPK(tiCurKey,ti.gran);
+      const prevLb=fmtPK(tiPrevKey,ti.gran);
+      const firstLb=n>1?fmtPK(tiPeriods[1],ti.gran):"";
+      const lastLb=n>1?fmtPK(tiPeriods[maxIdx],ti.gran):"";
+      const isoWeek=(y,m,d)=>{const dt=new Date(y,m-1,d);dt.setDate(dt.getDate()+4-(dt.getDay()||7));const jan1=new Date(dt.getFullYear(),0,1);return{w:Math.ceil((((dt-jan1)/86400000)+1)/7),y:dt.getFullYear()};};
+      const dateToKey=(ds)=>{if(!ds)return null;const[y,m,d]=ds.split('-').map(Number);if(ti.gran==='year')return y;if(ti.gran==='month')return y*100+m;if(ti.gran==='quarter')return y*10+Math.ceil(m/3);const{w,y:wy}=isoWeek(y,m,d);return wy*100+w;};
+      const findClosest=(key)=>tiPeriods.slice(1).reduce((c,p)=>Math.abs(p-key)<Math.abs(c-key)?p:c,tiPeriods[1]||tiPeriods[0]);
+      const[calFrom,setCalFrom]=useState("");
+      const[calTo,setCalTo]=useState("");
+      const onCalApply=()=>{const kFrom=dateToKey(calFrom);const kTo=dateToKey(calTo);if(!kFrom||!kTo)return;const cFrom=findClosest(kFrom);const cTo=findClosest(kTo);const iFrom=tiPeriods.indexOf(cFrom);const iTo=tiPeriods.indexOf(cTo);if(iFrom<0||iTo<0)return;const[lo,hi]=iFrom<=iTo?[iFrom,iTo]:[iTo,iFrom];setTi(p=>({...p,prevKey:tiPeriods[lo],curKey:tiPeriods[hi],rangeMode:true}));setCalOpen(false);};
+      const onCalReset=()=>{setTi(p=>({...p,curKey:null,prevKey:null,rangeMode:false}));setCalFrom("");setCalTo("");setCalOpen(false);};
+      useEffect(()=>{if(!calOpen&&!granOpen)return;const h=e=>{if(calRef.current&&!calRef.current.contains(e.target))setCalOpen(false);if(granRef.current&&!granRef.current.contains(e.target))setGranOpen(false);};document.addEventListener('mousedown',h);return()=>document.removeEventListener('mousedown',h);},[calOpen,granOpen]);
+      const calSvg=<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>;
+      const btn=(dis,fn,ch)=><button onClick={fn}disabled={dis}style={{background:"none",border:"1px solid "+t.bd,borderRadius:6,cursor:dis?"default":"pointer",color:dis?t.t3:t.tx,fontSize:16,width:28,height:28,display:"flex",alignItems:"center",justifyContent:"center",opacity:dis?0.35:1,flexShrink:0,padding:0,fontFamily:"inherit"}}>{ch}</button>;
+      return<div style={embedded?{display:"flex",alignItems:"center",gap:8}:{display:"flex",alignItems:"center",gap:10,padding:"8px 14px",background:t.nb,borderRadius:12,border:"1px solid "+t.bd,boxShadow:"0 4px 16px rgba(0,0,0,0.08)",position:"sticky",top:8,zIndex:220,backdropFilter:"blur(10px)"}}>
+        {(embedded||mob)
+          ?<div style={{display:"flex",gap:6,flexShrink:0}}>
+              <div ref={granRef} style={{position:"relative"}}>
+                <button onClick={()=>setGranOpen(o=>!o)} title="Período" style={{background:!isRange?t.ac+"18":"transparent",border:"1px solid "+(isRange?t.bd:t.ac+"40"),borderRadius:8,width:32,height:32,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",color:isRange?t.t2:t.ac,flexShrink:0,padding:0}}>
+                  {calSvg}
+                </button>
+                {granOpen&&<div style={{position:"absolute",top:"calc(100% + 4px)",left:0,background:t.cd,border:"1px solid "+t.bd,borderRadius:10,padding:"4px",zIndex:999,boxShadow:t.sh,minWidth:120}}>
+                  {grans.map(g=><button key={g.id}onClick={()=>{setGran(g.id);setGranOpen(false);}}style={{display:"block",width:"100%",textAlign:"left",padding:"7px 12px",fontSize:11,fontWeight:ti.gran===g.id&&!isRange?700:400,background:ti.gran===g.id&&!isRange?t.ac+"18":"transparent",color:ti.gran===g.id&&!isRange?t.ac:t.t2,border:"none",cursor:"pointer",fontFamily:"'Montserrat',sans-serif",borderRadius:7}}>{g.lb}</button>)}
+                  <button onClick={()=>{setTi(p=>({...p,rangeMode:true}));setCalOpen(true);setGranOpen(false);}}style={{display:"block",width:"100%",textAlign:"left",padding:"7px 12px",fontSize:11,fontWeight:isRange?700:400,background:isRange?t.ac+"18":"transparent",color:isRange?t.ac:t.t2,border:"none",borderTop:"1px solid "+t.bd,cursor:"pointer",fontFamily:"'Montserrat',sans-serif",borderRadius:7,marginTop:2}}>Rango</button>
+                </div>}
+              </div>
+            </div>
+          :<div style={{display:"flex",gap:0,borderRadius:8,overflow:"hidden",border:"1px solid "+t.bd,flexShrink:0}}>
+              {grans.map(g=><button key={g.id}onClick={()=>setGran(g.id)}style={{padding:"5px 12px",fontSize:11,fontWeight:ti.gran===g.id&&!isRange?700:500,background:ti.gran===g.id&&!isRange?t.ac:"transparent",color:ti.gran===g.id&&!isRange?"#FFF":t.t2,border:"none",cursor:"pointer",fontFamily:"'Montserrat',sans-serif",transition:"all 0.2s"}}>{g.lb}</button>)}
+              <button onClick={toggleRange} style={{padding:"5px 12px",fontSize:11,fontWeight:isRange?700:500,background:isRange?t.ac:"transparent",color:isRange?"#FFF":t.t2,border:"none",borderLeft:"1px solid "+t.bd,cursor:"pointer",fontFamily:"'Montserrat',sans-serif",transition:"all 0.2s"}}>Rango</button>
+            </div>
+        }
+        <div style={{display:"flex",alignItems:"center",gap:6,flexShrink:0}}>
+          {!isRange&&btn(!canPrev,()=>go(-1),"‹")}
+          <div style={{textAlign:"center",minWidth:isRange?180:100,position:"relative"}}>
+            {isRange
+              ?(embedded||mob)
+                ?<div style={{fontSize:10,fontWeight:700,color:t.ac,background:t.ac+"18",padding:"3px 10px",borderRadius:6,border:"1px solid "+t.ac+"30",whiteSpace:"nowrap"}}>{prevLb||"—"} → {curLb}</div>
+                :<div style={{display:"flex",alignItems:"center",gap:6,justifyContent:"center"}}><div style={{fontSize:11,fontWeight:700,color:t.ac,background:t.ac+"18",padding:"3px 10px",borderRadius:6,border:"1px solid "+t.ac+"30",whiteSpace:"nowrap"}}>{prevLb||"—"} → {curLb}</div><button onClick={()=>setCalOpen(o=>!o)} style={{background:"none",border:"1px solid "+t.bd,borderRadius:5,cursor:"pointer",color:calOpen?t.ac:t.t2,width:22,height:22,display:"flex",alignItems:"center",justifyContent:"center",padding:0,flexShrink:0}}>{calSvg}</button></div>
+              :<>
+                <div style={{fontSize:8,color:t.t3,marginBottom:1}}>vs {prevLb}</div>
+                <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:5}}>
+                  <div style={{fontSize:10,fontWeight:700,color:t.tx,background:t.ac+"18",padding:"2px 10px",borderRadius:6,border:"1px solid "+t.ac+"30",whiteSpace:"nowrap"}}>{curLb}</div>
+                </div>
+              </>
+            }
+            {isRange&&calOpen&&<div ref={calRef} style={{position:"absolute",top:"calc(100% + 6px)",left:"50%",transform:"translateX(-50%)",background:t.cd,border:"1px solid "+t.bd,borderRadius:10,padding:"12px 14px",zIndex:999,boxShadow:t.sh,minWidth:200}}>
+              <div style={{fontSize:10,fontWeight:700,color:t.t3,marginBottom:8,textTransform:"uppercase"}}>Definir Rango</div>
+              <div style={{display:"flex",flexDirection:"column",gap:6}}>
+                <div><div style={{fontSize:9,color:t.t3,marginBottom:2}}>INICIO</div><input type="date" value={calFrom} onChange={e=>setCalFrom(e.target.value)} style={{width:"100%",padding:"5px 8px",borderRadius:6,border:"1px solid "+t.bd,background:t.nb,color:t.tx,fontSize:12,fontFamily:"'Montserrat',sans-serif",outline:"none",boxSizing:"border-box"}}/></div>
+                <div><div style={{fontSize:9,color:t.t3,marginBottom:2}}>FIN</div><input type="date" value={calTo} onChange={e=>setCalTo(e.target.value)} style={{width:"100%",padding:"5px 8px",borderRadius:6,border:"1px solid "+t.bd,background:t.nb,color:t.tx,fontSize:12,fontFamily:"'Montserrat',sans-serif",outline:"none",boxSizing:"border-box"}}/></div>
+                <button onClick={onCalApply} disabled={!calFrom||!calTo} style={{marginTop:4,padding:"6px 0",background:calFrom&&calTo?t.ac:t.bd,color:calFrom&&calTo?"#FFF":t.t3,border:"none",borderRadius:7,fontSize:12,fontWeight:700,fontFamily:"'Montserrat',sans-serif",cursor:calFrom&&calTo?"pointer":"default",width:"100%"}}>Aplicar</button>
+                <button onClick={onCalReset} style={{padding:"5px 0",background:"transparent",color:t.t2,border:"1px solid "+t.bd,borderRadius:7,fontSize:11,fontWeight:600,fontFamily:"'Montserrat',sans-serif",cursor:"pointer",width:"100%"}}>Restablecer</button>
+              </div>
+            </div>}
+          </div>
+          {!isRange&&btn(!canNext,()=>go(1),"›")}
+        </div>
+        {!embedded&&!mob&&<div style={{flex:1,display:"flex",flexDirection:"column",gap:2,minWidth:120}}>
+          <div style={{position:"relative",height:24,display:"flex",alignItems:"center"}}>
+            <div style={{position:"absolute",left:0,right:0,height:4,background:t.bd,borderRadius:2,pointerEvents:"none"}}/>
+            <div style={{position:"absolute",left:pct(sMin)+"%",right:(100-pct(sMax))+"%",height:4,background:t.ac,borderRadius:2,pointerEvents:"none"}}/>
+            <input type="range" min={0} max={Math.max(2,maxIdx)} value={sMin} onChange={e=>onMin(e.target.value)}
+              className="ti-thumb" style={{zIndex:sMin>=sMax-1?5:3,accentColor:t.t3}}/>
+            <input type="range" min={1} max={Math.max(2,maxIdx)} value={sMax} onChange={e=>onMax(e.target.value)}
+              className="ti-thumb" style={{zIndex:4,accentColor:t.ac}}/>
+          </div>
+          <div style={{display:"flex",justifyContent:"space-between"}}>
+            <span style={{fontSize:9,color:t.t3,whiteSpace:"nowrap"}}>{firstLb}</span>
+            <span style={{fontSize:9,color:t.t3,whiteSpace:"nowrap"}}>{lastLb}</span>
+          </div>
+        </div>}
+      </div>;
+    }
+
+    const YR_PAL=["#6C2BD9","#F59E0B","#10B981","#EF4444","#3B82F6","#EC4899","#14B8A6","#F97316"];
+    const YR_PAL_D=["#A78BFA","#FBBF24","#34D399","#F87171","#60A5FA","#F472B6","#2DD4BF","#FB923C"];
+
+    function dlCSV(rows,name){if(!rows||!rows.length)return;const cols=Object.keys(rows[0]);const esc=v=>{if(v===null||v===undefined)return"";const s=String(v);return s.includes(",")||s.includes('"')||s.includes('\n')?'"'+s.replace(/"/g,'""')+'"':s;};const csv=[cols.join(","),...rows.map(r=>cols.map(k=>esc(r[k])).join(","))].join("\n");const a=document.createElement("a");a.href="data:text/csv;charset=utf-8,"+encodeURIComponent(csv);a.download=(name||"export")+".csv";document.body.appendChild(a);a.click();document.body.removeChild(a);}
+    function DlBtn({getData,name,t}){
+      const isMobile=window.innerWidth<=768;
+      const[hov,sh]=useState(false);
+      const[hovExp,shExp]=useState(false);
+      const setFs=React.useContext(FsCtx);
+      const expSvg=<svg width="11"height="11"viewBox="0 0 24 24"fill="none"stroke="currentColor"strokeWidth="2.5"strokeLinecap="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21"y1="3"x2="14"y2="10"/><line x1="3"y1="21"x2="10"y2="14"/></svg>;
+      const btnStyle={background:"transparent",border:"none",cursor:"pointer",padding:isMobile?"4px 5px":"5px 6px",borderRadius:7,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,transition:"color 0.18s ease"};
+      return<div style={{display:"flex",alignItems:"center",gap:isMobile?1:2,flexShrink:0}}>
+        {setFs&&<button aria-label="Pantalla completa" title="Pantalla completa"onClick={()=>setFs(true)}onMouseEnter={()=>shExp(true)}onMouseLeave={()=>shExp(false)}style={{...btnStyle,color:hovExp?t.ac:t.t3}}>{expSvg}</button>}
+        <button aria-label="Descargar CSV" title="Descargar CSV"onClick={()=>{const r=getData();if(r&&r.length)dlCSV(r,name);}}onMouseEnter={()=>sh(true)}onMouseLeave={()=>sh(false)}style={{...btnStyle,color:hov?t.ac:t.t3}}><svg width="14"height="14"viewBox="0 0 24 24"fill="none"stroke="currentColor"strokeWidth="2"strokeLinecap="round"strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12"y1="15"x2="12"y2="3"/></svg></button>
+      </div>;
+    }
+
+    function ChartTabs({items,value,onChange,t}){
+      const isMobile=window.innerWidth<=768;
+      return<div style={{display:"flex",gap:0,borderRadius:8,overflow:"hidden",border:"1px solid "+t.bd,flexShrink:0,maxWidth:"100%"}}>
+        {items.map(tb=><button type="button" key={tb.id} onClick={()=>onChange(tb.id)} style={{padding:isMobile?"4px 7px":"5px 12px",fontSize:isMobile?9:11,fontWeight:value===tb.id?700:500,background:value===tb.id?t.ac:"transparent",color:value===tb.id?"#FFF":t.t2,border:"none",cursor:"pointer",fontFamily:"'Montserrat',sans-serif",transition:"all 0.2s",whiteSpace:"nowrap",lineHeight:1.1}}>{isMobile&&tb.mobileLabel?tb.mobileLabel:tb.label}</button>)}
+      </div>;
+    }
+
+    function ChartHeader({title,subtitle,controls,t,titleSize=16,subtitleSize=11,marginBottom}){
+      const isMobile=window.innerWidth<=768;
+      return<div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:isMobile?6:8,marginBottom:marginBottom??(subtitle?12:10),flexWrap:"nowrap"}}>
+        <div style={{flex:1,minWidth:0,paddingRight:isMobile?2:4}}>
+          <div style={{fontSize:isMobile?Math.min(titleSize,14):titleSize,fontWeight:700,color:t.tx,lineHeight:isMobile?1.02:1.1,letterSpacing:isMobile?"-0.01em":0,overflow:"hidden"}}>{title}</div>
+          {subtitle&&<div style={{fontSize:isMobile?Math.min(subtitleSize,10):subtitleSize,color:t.t2,marginTop:isMobile?2:3,lineHeight:1.25,overflow:"hidden"}}>{subtitle}</div>}
+        </div>
+        {controls&&<div style={{display:"flex",alignItems:"center",gap:isMobile?4:6,flexShrink:0,minWidth:0}}>{controls}</div>}
+      </div>;
+    }
+
+    function Ar({f,sf,t,d,ti,setTi,tiPrevKey,isCurrency=true,metricLabel="FULLPRICE",showOrders=true}){
+      const fmt=isCurrency===false?FN:F$;
+      const[tp,stp]=useState(null);
+      const[vw,svw]=useState("compare");
+      const[hovYr,sHovYr]=useState(null);
+      const[arZoom,setArZoom]=useState(null);
+      const[arBrush,setArBrush]=useState(null);
+      const arSvgRef=useRef(null);
+      const arDrag=useRef(0);
+      const arUid=React.useId();
+      const gArD=`arD-${arUid}`,gArH=`arH-${arUid}`;
+      const BarDefs=()=><defs><linearGradient id={gArD} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#3d3d3d"/><stop offset="100%" stopColor="#1c1c1c"/></linearGradient><linearGradient id={gArH} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#FF8A1F"/><stop offset="55%" stopColor="#E94A0E"/><stop offset="100%" stopColor="#5C1A00"/></linearGradient></defs>;
+      const cd=useMemo(()=>Array.isArray(d)?d:[],[d]);
+
+      const years=useMemo(()=>[...new Set(cd.map(r=>r.Ano))].sort((a,b)=>a-b),[cd]);
+      const yrC=useMemo(()=>{const m={};years.forEach((y,i)=>{const tt=years.length===1?1:i/(years.length-1);const lo=[40,40,42],hi=[233,74,14];m[y]="rgb("+Math.round(lo[0]+(hi[0]-lo[0])*tt)+","+Math.round(lo[1]+(hi[1]-lo[1])*tt)+","+Math.round(lo[2]+(hi[2]-lo[2])*tt)+")";});return m;},[years]);
+      const yrCD=useMemo(()=>yrC,[yrC]);
+
+      // Click en un año → cambia todo el dashboard a granularidad anual para ese año
+      const handleYearClick=y=>{
+        const prevY=years.filter(yr=>yr<y).slice(-1)[0]||null;
+        if(ti.gran==="year"&&ti.curKey===y)setTi({...INIT_TI});
+        else setTi({gran:"year",curKey:y,prevKey:prevY||undefined});
+      };
+      const selY=ti.gran==="year"?ti.curKey:null;
+
+      const mo=useMemo(()=>{const r={};years.forEach(y=>r[y]=Array(12).fill(0));cd.forEach(row=>{if(r[row.Ano])r[row.Ano][row.Mes-1]+=row.FP;});return r;},[cd,years]);
+      const ordCol="#6B7280";
+
+      /* --- Datos historico semanal --- */
+      const hist=useMemo(()=>{const wk={};cd.forEach(r=>{const w=r.Sem;const key=r.Ano+"-"+String(w).padStart(2,"0");if(!wk[key])wk[key]={w:key,fp:0,ped:0,ano:r.Ano,sem:w};wk[key].fp+=r.FP;wk[key].ped+=(r.pedidos||0);});return Object.values(wk).sort((a,b)=>a.w<b.w?-1:1);},[cd]);
+
+      const W=540,H=147,P={t:13,r:42,b:29,l:42},iW=W-P.l-P.r,iH=H-P.t-P.b;
+
+      /* --- Header con botones --- */
+      const isCatFiltered=Object.values(f).some(v=>v!==null);
+      const activeGranCompare=isCatFiltered?ti.gran:"week";
+      const granLabelCompare={day:"Diario",week:"Semanal",month:"Mensual",quarter:"Trimestral",year:"Anual"}[activeGranCompare]||"Semanal";
+      useEffect(()=>{setArZoom(null);setArBrush(null);},[activeGranCompare]);
+      const tabs=[{id:"compare",label:"Comparativa"},{id:"historic",label:"Histórico"},{id:"bars",label:"Barras"}];
+      const hdrLegacy=<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10,flexWrap:"wrap",gap:8}}>
+        <div><div style={{fontSize:16,fontWeight:700,color:t.tx}}>Comparativo Anual</div><div style={{fontSize:11,color:t.t2}}>{metricLabel} {granLabelCompare.toLowerCase()}</div></div>
+        <div style={{display:"flex",gap:6,alignItems:"center"}}>
+          <div style={{display:"flex",gap:0,borderRadius:8,overflow:"hidden",border:"1px solid "+t.bd}}>
+            {tabs.map(tb=><button key={tb.id} onClick={()=>svw(tb.id)} style={{padding:"6px 14px",fontSize:11,fontWeight:vw===tb.id?700:500,background:vw===tb.id?t.ac:"transparent",color:vw===tb.id?"#FFF":t.t2,border:"none",cursor:"pointer",fontFamily:"'Montserrat',sans-serif",transition:"all 0.2s"}}>{tb.label}</button>)}
+          </div>
+          <DlBtn getData={()=>cd.map(r=>({Anio:r.Ano,Mes:r.Mes,Semana:r.Sem,FP:r.FP,Pedidos:r.pedidos||0}))} name="comparativo-anual" t={t}/>
+        </div>
+      </div>;
+      const tabsUi=tabs.map(tb=>tb.id==="compare"?{...tb,mobileLabel:"Comp"}:tb.id==="historic"?{...tb,mobileLabel:"Hist"}:{...tb,mobileLabel:"Barras"});
+      const hdr=<ChartHeader title="Comparativo Anual" subtitle={`${metricLabel} ${granLabelCompare.toLowerCase()}`} controls={<><ChartTabs items={tabsUi} value={vw} onChange={svw} t={t}/><DlBtn getData={()=>cd.map(r=>({Anio:r.Ano,Mes:r.Mes,Semana:r.Sem,FP:r.FP,Pedidos:r.pedidos||0}))} name="comparativo-anual" t={t}/></>} t={t}/>;
+
+      /* ====== VIEW 1: COMPARE (granularidad dinámica según filtro categórico) ====== */
+      if(vw==="compare"){
+        if(!cd.length)return<div>{hdr}<div style={{color:t.t3,padding:40,textAlign:"center"}}>Sin datos</div></div>;
+
+        const years=[...new Set(cd.map(r=>r.Ano))].sort((a,b)=>a-b);
+        const lastY=(ti.gran==="year"&&ti.curKey!==null)?ti.curKey:(f.Ano||years[years.length-1]);
+        const prevY=(ti.gran==="year")?(tiPrevKey!==null?tiPrevKey:null):(
+          f.Ano?(years.includes(f.Ano-1)?f.Ano-1:years.filter(y=>y<f.Ano).slice(-1)[0]||f.Ano-1):years[years.length-2]
+        );
+        if(!lastY)return<div>{hdr}<div style={{color:t.t3,padding:40,textAlign:"center"}}>Sin datos</div></div>;
+
+        /* Construye períodos por granularidad */
+        const buildPeriods=(gran,year)=>{
+          const map={};
+          cd.filter(r=>r.Ano===year).forEach(r=>{
+            let k;
+            if(gran==="day")k=r.Mes*100+(r.Dia||1);
+            else if(gran==="week")k=r.Sem;
+            else if(gran==="month")k=r.Mes;
+            else if(gran==="quarter")k=Math.ceil(r.Mes/3);
+            else k=r.Ano;
+            if(!map[k])map[k]={k,fp:0,ped:0};
+            map[k].fp+=r.FP;
+            map[k].ped+=(r.pedidos||0);
+          });
+          return Object.values(map).sort((a,b)=>a.k-b.k);
+        };
+
+        const dataLast=buildPeriods(activeGranCompare,lastY);
+        const dataPrev=prevY?buildPeriods(activeGranCompare,prevY):[];
+        const allKeys=[...new Set([...dataLast.map(d=>d.k),...dataPrev.map(d=>d.k)])].sort((a,b)=>a-b);
+        const getSeries=data=>{const m={};data.forEach(d=>m[d.k]=d.fp);return allKeys.map(k=>m[k]||0);};
+        const sLast=getSeries(dataLast);
+        const sPrev=getSeries(dataPrev);
+        const _n=allKeys.length;
+        const _i0=arZoom?Math.max(0,arZoom.i0):0;
+        const _i1=arZoom?Math.min(_n-1,arZoom.i1):_n-1;
+        const vKeys=allKeys.slice(_i0,_i1+1);
+        const vLast=sLast.slice(_i0,_i1+1);
+        const vPrev=sPrev.slice(_i0,_i1+1);
+
+        const getXLabel=k=>{
+          if(activeGranCompare==="day"){const mo=Math.floor(k/100),dy=k%100;return`${dy}/${mo}`;}
+          if(activeGranCompare==="week")return`S${k}`;
+          if(activeGranCompare==="month")return MO[k-1]||`M${k}`;
+          if(activeGranCompare==="quarter")return`Q${k}`;
+          return`${k}`;
+        };
+
+        const handlePeriodClick=k=>{
+          if(activeGranCompare==="week"){setTi({gran:"week",curKey:lastY*100+k,prevKey:k>1?lastY*100+(k-1):(lastY-1)*100+52});}
+          else if(activeGranCompare==="month"){setTi({gran:"month",curKey:lastY*100+k,prevKey:lastY*100+(k>1?k-1:12)});}
+          else if(activeGranCompare==="quarter"){setTi({gran:"quarter",curKey:lastY*10+k,prevKey:k>1?lastY*10+(k-1):(lastY-1)*10+4});}
+          else if(activeGranCompare==="day"){setTi({gran:"day",curKey:lastY*10000+k});}
+          else handleYearClick(lastY);
+        };
+
+        /* Caso granularidad anual: mostrar barras de comparación */
+        if(activeGranCompare==="year"){
+          const barData=[{year:lastY,fp:dataLast[0]?.fp||0},...(prevY!=null?[{year:prevY,fp:dataPrev[0]?.fp||0}]:[])];
+          const mx2=Math.max(...barData.map(b=>b.fp),1);
+          const yS2=v=>P.t+iH-((v/mx2)*iH)*0.9;
+          const bw=iW/Math.max(barData.length*2,2);
+          const hotYr=selY||(hovYr!=null?hovYr:barData.reduce((mx,b)=>b.fp>mx.fp?b:mx,barData[0]).year);
+          return(
+            <div style={{position:"relative"}}>{hdr}
+              <svg width="100%"viewBox={`0 0 ${W} ${H}`}style={{overflow:"visible"}}>
+                <BarDefs/>
+                {Array.from({length:4},(_,i)=>{const v=mx2/3*i;return<g key={i}><line x1={P.l}x2={W-P.r}y1={yS2(v)}y2={yS2(v)}stroke={t.bd}strokeWidth={0.5}strokeDasharray="3,3"opacity={0.6}/><text x={P.l-8}y={yS2(v)+4}textAnchor="end"fontSize={9}fill={t.t3}>{fmt(v)}</text></g>;})}
+                {barData.map((b,i)=>{const x=P.l+iW/barData.length*i+(iW/barData.length-bw)/2;const by=yS2(b.fp);const bh=P.t+iH-by;const isHot=b.year===hotYr;const rxv=Math.min(4,bw/2,bh/2);return<g key={b.year}><rect x={x}y={by}width={bw}height={bh}rx={rxv}ry={rxv}fill={isHot?`url(#${gArH})`:`url(#${gArD})`}opacity={isHot?1:0.95}style={{cursor:"pointer"}}onClick={()=>handleYearClick(b.year)}onMouseEnter={e=>{sHovYr(b.year);stp({x:e.clientX,y:e.clientY,k:b.year,last:b.fp});}}onMouseLeave={()=>{sHovYr(null);stp(null);}}/>{isHot&&bh>14&&<text x={x+bw/2}y={by-6}textAnchor="middle"fontSize={12}fontWeight={700}fill={t.tx}>{fmt(b.fp)}</text>}<text x={x+bw/2}y={P.t+iH+14}textAnchor="middle"fontSize={11}fill={t.t3}>{b.year}</text></g>;})}
+              </svg>
+              {tp&&<Tp x={tp.x}y={tp.y}t={t}c={<><b>{tp.k}</b><br/>{fmt(tp.last)}</>}/>}
+              <div style={{display:"flex",gap:14,justifyContent:"center",marginTop:6,flexWrap:"wrap",alignItems:"center"}}>
+                {barData.map(b=><div key={b.year}style={{display:"flex",alignItems:"center",gap:5,fontSize:11,cursor:"pointer",color:t.t2,opacity:selY?(selY===b.year?1:0.4):1,fontWeight:selY===b.year?700:400,transition:"all 0.2s"}}onClick={()=>handleYearClick(b.year)}><div style={{width:18,height:8,borderRadius:2,background:b.year===hotYr?"#E94A0E":"#3d3d3d"}}/>{b.year}</div>)}
+              </div>
+            </div>
+          );
+        }
+
+        /* Vista líneas: day / week / month / quarter */
+        const max=Math.max(...vLast,...vPrev,1);
+        const yS=v=>P.t+iH-((v/max)*iH);
+        const xS=i=>P.l+(i/(vKeys.length-1||1))*iW;
+
+        const smoothLine=arr=>{let path="",started=false;for(let i=0;i<arr.length;i++){const v=arr[i];if(!v||v===0){started=false;continue;}const x=xS(i),y=yS(v);if(!started){path+=`M${x},${y}`;started=true;}else{const cx=(xS(i-1)+x)/2;path+=` Q${cx},${yS(arr[i-1]||v)} ${x},${y}`;}}return path;};
+        const areaPath=arr=>{let fi=-1,li=-1;for(let i=0;i<arr.length;i++){if(arr[i]){if(fi===-1)fi=i;li=i;}}if(fi===-1)return"";const b=P.t+iH;let p=`M${xS(fi)},${b} L${xS(fi)},${yS(arr[fi])}`;for(let i=fi+1;i<=li;i++){if(!arr[i])continue;const cx=(xS(i-1)+xS(i))/2;p+=` Q${cx},${yS(arr[i-1]||arr[i])} ${xS(i)},${yS(arr[i])}`;}p+=` L${xS(li)},${b} Z`;return p;};
+        /* Etiquetas eje X: siempre abreviatura de mes, solo cuando cambia el mes */
+        const xAxisLabels=(()=>{
+          if(activeGranCompare==="week"){
+            let prevMo=-1;
+            return vKeys.map((k,i)=>{const mo=new Date(lastY,0,1+(k-1)*7).getMonth();if(mo!==prevMo){prevMo=mo;return{i,label:MO[mo]};}return null;}).filter(Boolean);
+          }
+          if(activeGranCompare==="day"){
+            let prevMo=-1;
+            return vKeys.map((k,i)=>{const mo=Math.floor(k/100)-1;if(mo!==prevMo){prevMo=mo;return{i,label:MO[mo]};}return null;}).filter(Boolean);
+          }
+          return vKeys.map((k,i)=>({i,label:getXLabel(k)}));
+        })();
+
+        const getSvgPtAr=e=>{const el=arSvgRef.current;if(!el)return{sx:0,sy:0};const rc=el.getBoundingClientRect();return{sx:(e.clientX-rc.left)/rc.width*W,sy:(e.clientY-rc.top)/rc.height*H};};
+        const onArMD=e=>{arDrag.current=0;const{sx,sy}=getSvgPtAr(e);setArBrush({sx,sy,cx:sx,cy:sy});};
+        const onArMM=e=>{if(!arBrush)return;arDrag.current++;const{sx,sy}=getSvgPtAr(e);setArBrush(b=>b?{...b,cx:sx,cy:sy}:null);};
+        const onArMU=e=>{if(!arBrush)return;const{sx,sy}=getSvgPtAr(e);const x1=Math.min(arBrush.sx,sx),x2=Math.max(arBrush.sx,sx);if(arDrag.current<4||x2-x1<10){setArBrush(null);return;}const nv=vKeys.length;const vi0=Math.max(0,Math.round((x1-P.l)/iW*(nv-1)));const vi1=Math.min(nv-1,Math.round((x2-P.l)/iW*(nv-1)));if(vi1<=vi0){setArBrush(null);return;}setArZoom({i0:_i0+vi0,i1:_i0+vi1});setArBrush(null);};
+        const onArML=()=>{if(arDrag.current<4)setArBrush(null);};
+        const arBrushRect=arBrush?{x:Math.min(arBrush.sx,arBrush.cx),y:P.t,w:Math.abs(arBrush.cx-arBrush.sx),h:iH}:null;
+        const arAreaUid=arUid;
+        return(
+          <div style={{position:"relative"}}>{hdr}
+            {arZoom&&<button onClick={()=>setArZoom(null)} style={{position:"absolute",top:36,right:4,zIndex:10,background:t.ac,color:"#FFF",border:"none",borderRadius:6,padding:"3px 10px",fontSize:10,fontWeight:700,cursor:"pointer",fontFamily:"'Montserrat',sans-serif"}}>Reset zoom</button>}
+            <svg ref={arSvgRef} width="100%"viewBox={`0 0 ${W} ${H}`}style={{cursor:arBrush?"crosshair":"default",userSelect:"none"}}onMouseDown={onArMD}onMouseMove={onArMM}onMouseUp={onArMU}onMouseLeave={onArML}>
+              <defs>
+                <linearGradient id={`arAreaHot-${arAreaUid}`} x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0%" stopColor="#FF8A1F" stopOpacity="0.55"/>
+                  <stop offset="55%" stopColor="#E94A0E" stopOpacity="0.22"/>
+                  <stop offset="100%" stopColor="#5C1A00" stopOpacity="0"/>
+                </linearGradient>
+                <linearGradient id={`arAreaMut-${arAreaUid}`} x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0%" stopColor="#4a4a4e" stopOpacity="0.35"/>
+                  <stop offset="60%" stopColor="#2a2a2e" stopOpacity="0.12"/>
+                  <stop offset="100%" stopColor="#2a2a2e" stopOpacity="0"/>
+                </linearGradient>
+              </defs>
+              {Array.from({length:4},(_,i)=>{const v=max/3*i;return<g key={i}><line x1={P.l}x2={W-P.r}y1={yS(v)}y2={yS(v)}stroke={t.bd}strokeWidth={0.5}strokeDasharray="3,3"opacity={0.4}/><text x={P.l-8}y={yS(v)+4}textAnchor="end"fontSize={9}fill={t.t3}>{fmt(v)}</text></g>;})}
+              <path d={areaPath(vPrev)} fill={`url(#arAreaMut-${arAreaUid})`}/>
+              <path d={smoothLine(vPrev)} fill="none" stroke="#4a4a4e" strokeWidth={1.6} opacity={0.85} strokeLinecap="round" strokeLinejoin="round"/>
+              <path d={areaPath(vLast)} fill={`url(#arAreaHot-${arAreaUid})`}/>
+              <path d={smoothLine(vLast)} fill="none" stroke="#FF8A1F" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"/>
+              {vKeys.map((k,i)=><rect key={i}x={xS(i)-6}y={P.t}width={12}height={iH}fill="transparent"style={{cursor:arBrush?"crosshair":"pointer"}}onMouseEnter={e=>{if(arBrush)return;stp({x:e.clientX,y:e.clientY,k,last:vLast[i],prev:vPrev[i]});}}onMouseLeave={()=>stp(null)}onClick={()=>{if(arDrag.current>=4)return;handlePeriodClick(k);}}/>)}
+              {xAxisLabels.map(({i,label})=><text key={i}x={xS(i)}y={H-6}fontSize={9}textAnchor="middle"fill={t.t3}>{label}</text>)}
+              {arBrushRect&&<rect x={arBrushRect.x}y={arBrushRect.y}width={arBrushRect.w}height={arBrushRect.h}fill="rgba(59,130,246,0.08)"stroke="#3B82F6"strokeWidth={1.5}strokeDasharray="4,3"style={{pointerEvents:"none"}}/>}
+            </svg>
+            {tp&&<Tp x={tp.x}y={tp.y}t={t}c={<><b>{getXLabel(tp.k)}</b><br/>{lastY}: {fmt(tp.last)}{prevY!=null&&<><br/>{prevY}: {fmt(tp.prev)}</>}</>}/>}
+            <div style={{display:"flex",gap:14,justifyContent:"center",marginTop:6,flexWrap:"wrap",alignItems:"center"}}>
+              <div style={{display:"flex",alignItems:"center",gap:5,fontSize:11,cursor:"pointer",opacity:selY?(selY===lastY?1:0.4):1,color:t.t2,fontWeight:selY===lastY?700:400,transition:"all 0.2s"}}onClick={()=>handleYearClick(lastY)}><div style={{width:18,height:8,background:"#FF8A1F",borderRadius:2}}/>{lastY}</div>
+              {prevY!=null&&<div style={{display:"flex",alignItems:"center",gap:5,fontSize:11,cursor:"pointer",opacity:selY?(selY===prevY?1:0.4):1,color:t.t2,fontWeight:selY===prevY?700:400,transition:"all 0.2s"}}onClick={()=>handleYearClick(prevY)}><div style={{width:18,height:8,background:"#4a4a4e",borderRadius:2}}/>{prevY}</div>}
+            </div>
+          </div>
+        );
+      }
+
+      /* ====== VIEW 2: HISTORIC (area chart semana a semana, todos los años como layers) ====== */
+      if(vw==="historic"){
+        if(!hist.length)return<div>{hdr}<div style={{color:t.t3,padding:40,textAlign:"center"}}>Sin datos</div></div>;
+        const mx=Math.max(...hist.map(h=>h.fp),1);const yN=0,yX=mx*1.1;
+        const xS=i=>P.l+(i/(hist.length-1||1))*iW;
+        const yS=v=>P.t+iH-((v-yN)/(yX-yN))*iH;
+        const yT=Array.from({length:5},(_,i)=>yN+(yX-yN)/4*i);
+        /* Build paths per year */
+        const byY={};hist.forEach((h,i)=>{if(!byY[h.ano])byY[h.ano]=[];byY[h.ano].push({...h,idx:i});});
+        const yrColors=t===TH.dark?yrCD:yrC;
+        /* area + line per year */
+        const paths=years.map(y=>{const pts=byY[y]||[];if(!pts.length)return null;const lp=pts.map((p,j)=>(j===0?"M":"L")+xS(p.idx)+","+yS(p.fp)).join(" ");const ap=lp+" L"+xS(pts[pts.length-1].idx)+","+(P.t+iH)+" L"+xS(pts[0].idx)+","+(P.t+iH)+" Z";const c=yrColors[y]||"#888";return{y,lp,ap,c,pts};}).filter(Boolean);
+        /* Labels: show some week markers */
+        const step=Math.max(1,Math.floor(hist.length/12));
+        const lbls=hist.filter((_,i)=>i%step===0);
+        const maxPedH=Math.max(...hist.map(h=>h.ped),1);
+        const yO=v=>P.t+iH-(v/maxPedH)*iH;
+        const hOrdLine=(pts,scaleY)=>{let pa="",st=false;pts.forEach(pt=>{if(!pt.ped){st=false;return;}const x=xS(pt.idx),y=scaleY(pt.ped);if(!st){pa+=`M${x},${y}`;st=true;}else pa+=` L${x},${y}`;});return pa;};
+        return<div style={{position:"relative"}}>{hdr}
+          <svg width="100%"viewBox={"0 0 "+W+" "+H}style={{overflow:"visible"}}>
+            {yT.map((v,i)=><g key={i}><line x1={P.l}x2={W-P.r}y1={yS(v)}y2={yS(v)}stroke={t.bd}strokeWidth={0.5}/><text x={P.l-8}y={yS(v)+4}textAnchor="end"fontSize={9}fill={t.t3}>{fmt(v)}</text></g>)}
+            {paths.map(p=>{const byPts=byY[p.y]||[];return<g key={p.y}><path d={p.ap}fill={p.c}opacity={0.15}/><path d={p.lp}fill="none"stroke={p.c}strokeWidth={2}strokeLinejoin="round"opacity={0.85}/>{showOrders&&<path d={hOrdLine(byPts,yO)}fill="none"stroke={ordCol}strokeWidth={2}strokeDasharray="4,3"opacity={0.9}/>}</g>;})}
+            {hist.map((h,i)=><rect key={i}x={xS(i)-6}y={P.t}width={12}height={iH}fill="transparent"style={{cursor:"pointer"}}onMouseEnter={e=>stp({x:e.clientX,y:e.clientY,h})}onMouseLeave={()=>stp(null)}onClick={()=>{const wk=h.ano*100+h.sem;const prevWk=h.sem>1?h.ano*100+(h.sem-1):(h.ano-1)*100+52;setTi({gran:"week",curKey:wk,prevKey:prevWk});}}/>)}
+            {lbls.map((h,i)=><text key={i}x={xS(hist.indexOf(h))}y={H-6}textAnchor="middle"fontSize={9}fill={t.t3}>{MO[new Date(h.ano,0,1+(h.sem*7)).getMonth()]+" "+h.ano.toString().slice(2)}</text>)}
+            {showOrders&&<>{Array.from({length:4},(_,i)=>{const v=Math.round(maxPedH/3*i);return<g key={i}><line x1={W-P.r+2}x2={W-P.r+5}y1={yO(v)}y2={yO(v)}stroke={ordCol}strokeWidth={0.8}opacity={0.7}/><text x={W-P.r+7}y={yO(v)+4}fontSize={8}fill={ordCol}>{v}</text></g>;})}<text x={W-P.r/2}y={P.t-4}textAnchor="middle"fontSize={8}fill={ordCol}fontWeight={700}>Ped.</text></>}
+          </svg>
+          <div style={{display:"flex",gap:14,justifyContent:"center",marginTop:6,flexWrap:"wrap",alignItems:"center"}}>{years.map(y=><div key={y}style={{display:"flex",alignItems:"center",gap:5,fontSize:11,cursor:"pointer",opacity:selY?(selY===y?1:0.4):1,color:t.t2,fontWeight:selY===y?700:400,transition:"all 0.2s"}}onClick={()=>handleYearClick(y)}><div style={{width:18,height:8,borderRadius:2,background:yrColors[y]||"#888"}}/>{y}</div>)}{showOrders&&<div style={{display:"flex",alignItems:"center",gap:5,fontSize:10,color:ordCol,opacity:0.9}}><svg width={18}height={8}><line x1={0}y1={4}x2={18}y2={4}stroke={ordCol}strokeWidth={2}strokeDasharray="3,3"/></svg>Pedidos</div>}</div>
+          {tp&&tp.h&&<Tp x={tp.x}y={tp.y}t={t}c={<><b>Sem {tp.h.sem} - {tp.h.ano}</b><br/>{metricLabel}: {fmt(tp.h.fp)}<br/>Ped: {tp.h.ped}</>}/>}
+        </div>;
+      }
+
+      /* ====== VIEW 3: BARS (grouped bar chart by month, all years side by side) ====== */
+      if (vw === "bars") {
+        // total por año (todos los años disponibles)
+        const yearTotals = years.map(y => ({
+          year: y,
+          value: cd.filter(r=>r.Ano===y).reduce((s,r)=>s+r.FP,0)
+        }));
+
+        const mx = yearTotals.reduce((a,y)=>y.value>a?y.value:a,1);
+        const yN = 0, yX = mx * 1.1;
+
+        const yS = v => P.t + iH - ((v - yN) / (yX - yN)) * iH;
+        const yT = Array.from({ length: 5 }, (_, i) => yN + (yX - yN) / 4 * i);
+
+        const barWidth = iW / yearTotals.length * 0.5;
+        const yrColors = t === TH.dark ? yrCD : yrC;
+
+        const ordTotals=years.map(y=>({year:y,ped:cd.filter(r=>r.Ano===y).reduce((s,r)=>s+(r.pedidos||0),0)}));
+        const maxPedB=Math.max(...ordTotals.map(o=>o.ped),1);
+        const yOB=v=>P.t+iH-(v/maxPedB)*iH;
+        const lastYear=years[years.length-1];
+        const hotYr=selY||(hovYr!=null?hovYr:yearTotals.reduce((mx,y)=>y.value>mx.value?y:mx,yearTotals[0]).year);
+        return (
+          <div style={{ position: "relative" }}>
+            {hdr}
+            <svg width="100%" viewBox={`0 0 ${W} ${H}`} style={{ overflow: "visible" }}>
+              <BarDefs/>
+              {yT.map((v, i) => (
+                <g key={i}>
+                  <line x1={P.l} x2={W - P.r} y1={yS(v)} y2={yS(v)} stroke={t.bd} strokeWidth={0.5} strokeDasharray="3,3" opacity={0.6}/>
+                  <text x={P.l - 8} y={yS(v) + 4} textAnchor="end" fontSize={9} fill={t.t3}>{fmt(v)}</text>
+                </g>
+              ))}
+              {yearTotals.map((y, i) => {
+                const x = P.l + (i / yearTotals.length) * iW + (iW / yearTotals.length - barWidth) / 2;
+                const by = yS(y.value);
+                const bh = P.t + iH - by;
+                const isHot=y.year===hotYr;
+                const rxv=Math.min(4,barWidth/2,bh/2);
+                const ot=ordTotals.find(o=>o.year===y.year);
+                return (
+                  <g key={y.year}>
+                    <rect x={x} y={by} width={barWidth} height={bh} rx={rxv} ry={rxv}
+                      fill={isHot?`url(#${gArH})`:`url(#${gArD})`}
+                      opacity={isHot?1:0.95}
+                      style={{cursor:"pointer",transition:"opacity 0.2s"}}
+                      onClick={()=>handleYearClick(y.year)}
+                      onMouseEnter={e=>{sHovYr(y.year);const prev=yearTotals.find(yt=>yt.year===y.year-1);const pct=prev&&prev.value?((y.value-prev.value)/prev.value*100).toFixed(1):null;stp({x:e.clientX,y:e.clientY,yr:y.year,v:y.value,pct,ped:ot?.ped});}}
+                      onMouseLeave={()=>{sHovYr(null);stp(null);}}/>
+                    {isHot&&bh>14&&<text x={x+barWidth/2} y={by-6} textAnchor="middle" fontSize={12} fontWeight={700} fill={t.tx}>{fmt(y.value)}</text>}
+                    <text x={x + barWidth / 2} y={H - 6} textAnchor="middle" fontSize={11} fill={t.t3}>{y.year}</text>
+                  </g>
+                );
+              })}
+              {showOrders&&<>
+              <polyline points={ordTotals.map((o,i)=>{const x=P.l+(i/yearTotals.length)*iW+iW/yearTotals.length/2;return`${x},${yOB(o.ped)}`;}).join(" ")} fill="none" stroke={ordCol} strokeWidth={2} strokeDasharray="3,3" opacity={0.9}/>
+              {ordTotals.map((o,i)=>{const x=P.l+(i/yearTotals.length)*iW+iW/yearTotals.length/2;return<circle key={i}cx={x}cy={yOB(o.ped)}r={4}fill={ordCol}opacity={0.95}/>;  })}
+              {Array.from({length:4},(_,i)=>{const v=Math.round(maxPedB/3*i);return<g key={i}><line x1={W-P.r+2}x2={W-P.r+5}y1={yOB(v)}y2={yOB(v)}stroke={ordCol}strokeWidth={0.8}opacity={0.7}/><text x={W-P.r+7}y={yOB(v)+4}textAnchor="start"fontSize={8}fill={ordCol}>{v}</text></g>;})}
+              <text x={W-P.r/2}y={P.t-4}textAnchor="middle"fontSize={8}fill={ordCol}fontWeight={700}>Ped.</text></>}
+            </svg>
+            <div style={{display:"flex",gap:14,justifyContent:"center",marginTop:6,flexWrap:"wrap",alignItems:"center"}}>
+              {years.map(y=><div key={y}style={{display:"flex",alignItems:"center",gap:5,fontSize:11,cursor:"pointer",opacity:selY?(selY===y?1:0.3):0.85,color:t.t2,fontWeight:selY===y?700:400,transition:"all 0.2s"}}onClick={()=>handleYearClick(y)}><div style={{width:18,height:8,borderRadius:2,background:y===hotYr?"#E94A0E":"#3d3d3d"}}/>{y}</div>)}
+
+              {showOrders&&<div style={{display:"flex",alignItems:"center",gap:5,fontSize:10,color:ordCol,opacity:0.9}}><svg width={18}height={8}><line x1={0}y1={4}x2={18}y2={4}stroke={ordCol}strokeWidth={2}strokeDasharray="3,3"/></svg>Pedidos</div>}
+            </div>
+            {tp&&tp.v!==undefined&&<Tp x={tp.x} y={tp.y} t={t} c={<><b>{tp.yr}</b><br/>{metricLabel}: {fmt(tp.v)}{showOrders&&tp.ped!==undefined&&<><br/>Ped: {tp.ped}</>}{tp.pct!==null&&tp.pct!==undefined&&<><br/><span style={{color:+tp.pct>=0?t.po:t.ne,fontWeight:700}}>{+tp.pct>=0?"▲":"▼"} {Math.abs(tp.pct)}% vs {tp.yr-1}</span></>}</>}/>}
+          </div>
+        );
+      }
+    }
+
+        function Sc({tiCur,tiPrev,tiCurKey,tiPrevKey,gran,f,sf,t,dAll,setTi,noOl,isCurrency=true,metricLabel="FULLPRICE"}){const fmt=isCurrency===false?FN:F$;
+      const[tp,stp]=useState(null);
+      const[vw,setVw]=useState("chart");
+      const[srt,setSrt]=useState({k:"fp",d:-1});
+      const[scZoom,setScZoom]=useState(null);
+      const[scBrush,setScBrush]=useState(null);
+      const baseRef=useRef(null);
+      const scSvgRef=useRef(null);
+      const scDrag=useRef(0);
+      const filterActive=Object.values(f||{}).some(v=>v!==null&&v!==undefined&&v!=="");
+      if(!filterActive)baseRef.current={tiCur:[...(tiCur||[])],tiPrev:[...(tiPrev||[])],dAll:[...(dAll||[])]};
+      useEffect(()=>{
+        if(!filterActive)baseRef.current={tiCur:[...(tiCur||[])],tiPrev:[...(tiPrev||[])],dAll:[...(dAll||[])]};
+      },[filterActive,tiCur,tiPrev,dAll]);
+      const baseSnapshot=filterActive&&baseRef.current?baseRef.current:null;
+      const viewTiCur=baseSnapshot?baseSnapshot.tiCur:tiCur;
+      const viewTiPrev=baseSnapshot?baseSnapshot.tiPrev:tiPrev;
+      const viewDAll=baseSnapshot?baseSnapshot.dAll:dAll;
+      const liveCardIds=filterActive?new Set((tiCur||[]).map(r=>r.Card)):null;
+      /* historial previo a tiCurKey para detectar clientes nuevos (primera compra ever) */
+      const hasHistory=useMemo(()=>{if(!viewDAll||tiCurKey===null)return{};const h={};viewDAll.forEach(r=>{if(getPK(r,gran)<tiCurKey)h[r.Card]=true;});return h;},[viewDAll,tiCurKey,gran]);
+      /* lastOrder desde TODOS los datos históricos (dAll) para inactive correcto */
+      const lastOrderAll=useMemo(()=>{const lo={};(viewDAll||[]).forEach(r=>{const dt=new Date(r.Ano,r.Mes-1,r.Dia||1);if(!lo[r.Card]||dt>lo[r.Card])lo[r.Card]=dt;});return lo;},[viewDAll]);
+      const cl=useMemo(()=>{
+        const oneYearAgo=new Date();oneYearAgo.setFullYear(oneYearAgo.getFullYear()-1);
+        const m={};
+        viewTiPrev.forEach(r=>{if(!m[r.Card])m[r.Card]={fa:0,fb:0,n:r.CardFName||r.Card,cc:r.CardCode||"",id:r.Card};m[r.Card].fa+=r.FP;});
+        viewTiCur.forEach(r=>{if(!m[r.Card])m[r.Card]={fa:0,fb:0,n:r.CardFName||r.Card,cc:r.CardCode||"",id:r.Card};m[r.Card].fb+=r.FP;});
+        /* isNew    = aparece en período actual SIN historial previo (primera compra ever)
+           inactive = no ha comprado en el último año (usando historial completo), excluyendo nuevos */
+        let arr=Object.values(m).filter(c=>c.fa>0||(c.fb>0&&!hasHistory[c.id])).map(c=>{
+          const isNew=c.fa===0&&c.fb>0;
+          const inactive=!isNew&&(!lastOrderAll[c.id]||lastOrderAll[c.id]<oneYearAgo);
+          const gr=c.fa>0?((c.fb-c.fa)/c.fa)*100:null;
+          return{...c,fp:c.fa+c.fb,gr,inactive,isNew,lastPurchase:lastOrderAll[c.id]||null};
+        });
+        if(noOl){const fps=arr.filter(c=>c.gr!==null).map(x=>x.fp).sort((a,b)=>a-b);const q1=fps[Math.floor(fps.length*0.25)]||0;const q3=fps[Math.floor(fps.length*0.75)]||0;arr=arr.filter(x=>x.isNew||x.gr===null||x.fp<=q3+1.5*(q3-q1));}
+        return arr;
+      },[viewTiCur,viewTiPrev,hasHistory,lastOrderAll,noOl]);
+      const W=540,H=147,P={t:16,r:22,b:30,l:43},iW=W-P.l-P.r,iH=H-P.t-P.b;
+      if(!cl.length)return<div style={{color:t.t3,padding:40,textAlign:"center"}}>Sin datos</div>;
+      const allXN=cl.reduce((a,c)=>c.fp<a?c.fp:a,Infinity)*0.85;
+      const allXX=cl.reduce((a,c)=>c.fp>a?c.fp:a,0)*1.1||1;
+      const allYL=cl.filter(c=>c.gr!==null).reduce((a,c)=>c.gr<a?c.gr:a,-5)-3;
+      const allYH=cl.filter(c=>c.gr!==null).reduce((a,c)=>c.gr>a?c.gr:a,5)+3;
+      const xRng=scZoom?{min:scZoom.xMin,max:scZoom.xMax}:{min:allXN,max:allXX};
+      const yRng=scZoom?{min:scZoom.yMin,max:scZoom.yMax}:{min:allYL,max:allYH};
+      const xSpanSc=xRng.max-xRng.min||1,ySpanSc=yRng.max-yRng.min||1;
+      const xS=v=>P.l+((v-xRng.min)/xSpanSc)*iW;
+      const yS=v=>P.t+iH-((v-yRng.min)/ySpanSc)*iH;
+      const getSvgPtSc=e=>{const el=scSvgRef.current;if(!el)return{sx:0,sy:0};const rc=el.getBoundingClientRect();return{sx:(e.clientX-rc.left)/rc.width*W,sy:(e.clientY-rc.top)/rc.height*H};};
+      const svgToDataSc=(sx,sy)=>({fx:(sx-P.l)/iW*xSpanSc+xRng.min,gy:yRng.min+(P.t+iH-sy)/iH*ySpanSc});
+      const onScMD=e=>{scDrag.current=0;const{sx,sy}=getSvgPtSc(e);setScBrush({sx,sy,cx:sx,cy:sy});};
+      const onScMM=e=>{if(!scBrush)return;scDrag.current++;const{sx,sy}=getSvgPtSc(e);setScBrush(b=>b?{...b,cx:sx,cy:sy}:null);};
+      const onScMU=e=>{if(!scBrush)return;if(scDrag.current<4){setScBrush(null);return;}const{sx,sy}=getSvgPtSc(e);const x1=Math.min(scBrush.sx,sx),x2=Math.max(scBrush.sx,sx),y1=Math.min(scBrush.sy,sy),y2=Math.max(scBrush.sy,sy);if(x2-x1<10&&y2-y1<10){setScBrush(null);return;}const d1=svgToDataSc(x1,y2),d2=svgToDataSc(x2,y1);setScZoom({xMin:d1.fx,xMax:d2.fx,yMin:d1.gy,yMax:d2.gy});setScBrush(null);};
+      const onScML=()=>{if(scDrag.current<4)setScBrush(null);};
+      const bRectSc=scBrush?{x:Math.min(scBrush.sx,scBrush.cx),y:Math.min(scBrush.sy,scBrush.cy),w:Math.abs(scBrush.cx-scBrush.sx),h:Math.abs(scBrush.cy-scBrush.sy)}:null;
+      const visCl=scZoom?cl.filter(c=>{const inX=c.fp>=scZoom.xMin&&c.fp<=scZoom.xMax;const inY=c.isNew||c.inactive||(c.gr!==null&&c.gr>=scZoom.yMin&&c.gr<=scZoom.yMax);return inX&&inY;}):cl;
+      const sfp=[...cl.map(c=>c.fp)].sort((a,b)=>a-b);
+      const medFP=sfp[Math.floor(sfp.length/2)]||0;
+      const sgr=[...cl.filter(c=>c.gr!==null).map(c=>c.gr)].sort((a,b)=>a-b);
+      const medGr=sgr[Math.floor(sgr.length/2)]||0;
+      const doSort=k=>setSrt(p=>({k,d:p.k===k?-p.d:-1}));
+      const arrow=k=>srt.k===k?(srt.d>0?" ▲":" ▼"):"";
+      const thS={fontSize:10,fontWeight:700,color:t.t2,textTransform:"uppercase",letterSpacing:0.5,padding:"8px 10px",cursor:"pointer",userSelect:"none",borderBottom:"2px solid "+t.bd,textAlign:"left",whiteSpace:"nowrap"};
+      const tdS={fontSize:11,padding:"7px 10px",borderBottom:"1px solid "+t.bd+"88",color:t.tx};
+      const sortedCl=[...cl].sort((a,b)=>{if(srt.k==="lastPurchase"){const va=a.lastPurchase?a.lastPurchase.getTime():0;const vb=b.lastPurchase?b.lastPurchase.getTime():0;return srt.d*(va-vb);}if(srt.k==="n"||srt.k==="cc"){const va=(a[srt.k]||"").toLowerCase();const vb=(b[srt.k]||"").toLowerCase();return srt.d*(va<vb?-1:va>vb?1:0);}if(srt.k==="inactive")return srt.d*((a.inactive?2:a.isNew?1:0)-(b.inactive?2:b.isNew?1:0));return srt.d*((a[srt.k]||0)-(b[srt.k]||0));});
+      return<div style={{position:"relative"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10,flexWrap:"wrap",gap:8}}>
+          <div><div style={{fontSize:16,fontWeight:700,color:t.tx}}>Dispersión Clientes</div><div style={{fontSize:11,color:t.t2}}>{tiPrevKey&&tiCurKey?fmtPK(tiPrevKey,gran)+" vs "+fmtPK(tiCurKey,gran):"% Crecimiento vs "+metricLabel}</div></div>
+          <div style={{display:"flex",gap:6,alignItems:"center"}}><div style={{display:"flex",gap:0,borderRadius:8,overflow:"hidden",border:"1px solid "+t.bd}}><button onClick={()=>setVw("chart")} style={{padding:"5px 12px",fontSize:11,fontWeight:vw==="chart"?700:500,background:vw==="chart"?t.ac:"transparent",color:vw==="chart"?"#FFF":t.t2,border:"none",cursor:"pointer",fontFamily:"'Montserrat',sans-serif",transition:"all 0.2s"}}>Dispersión</button><button onClick={()=>setVw("list")} style={{padding:"5px 12px",fontSize:11,fontWeight:vw==="list"?700:500,background:vw==="list"?t.ac:"transparent",color:vw==="list"?"#FFF":t.t2,border:"none",cursor:"pointer",fontFamily:"'Montserrat',sans-serif",transition:"all 0.2s"}}>Lista</button></div><DlBtn getData={()=>cl.map(c=>({Cliente:c.n,CardCode:c.cc,FP_Prev:c.fa,FP_Act:c.fb,"Crec_%":c.gr!==null?+c.gr.toFixed(2):null,Estado:c.isNew?"Nuevo":c.inactive?"Inactivo":"Activo"}))} name="dispersion-clientes" t={t}/></div>
+        </div>
+        {vw==="chart"
+          ?<div style={{position:"relative"}}>
+            {scZoom&&<button onClick={()=>setScZoom(null)} style={{position:"absolute",top:4,right:4,zIndex:10,background:t.ac,color:"#FFF",border:"none",borderRadius:6,padding:"3px 10px",fontSize:10,fontWeight:700,cursor:"pointer",fontFamily:"'Montserrat',sans-serif"}}>Reset zoom</button>}
+            <svg ref={scSvgRef} width="100%"viewBox={"0 0 "+W+" "+H}style={{cursor:scBrush?"crosshair":"default",userSelect:"none"}}
+              onMouseDown={onScMD}onMouseMove={onScMM}onMouseUp={onScMU}onMouseLeave={onScML}>
+            <line x1={P.l}x2={W-P.r}y1={yS(0)}y2={yS(0)}stroke={t.ne}strokeWidth={0.7}strokeDasharray="4,3"opacity={0.4}/>
+            <line x1={xS(medFP)}x2={xS(medFP)}y1={P.t}y2={P.t+iH}stroke={t.t2}strokeWidth={1.2}strokeDasharray="5,3"opacity={0.6}/>
+            <text x={xS(medFP)+4}y={P.t+10}fontSize={9}fill={t.t2}opacity={0.8}>{metricLabel} med.</text>
+            <line x1={P.l}x2={W-P.r}y1={yS(medGr)}y2={yS(medGr)}stroke={t.t2}strokeWidth={1.2}strokeDasharray="5,3"opacity={0.6}/>
+            <text x={P.l+4}y={yS(medGr)-4}fontSize={9}fill={t.t2}opacity={0.8}>Crec {medGr.toFixed(1)}%</text>
+            {visCl.map((c,i)=>{
+              const isSel=f.Card===c.id;
+              const normFp=Math.min(1,Math.max(0,c.fp/(allXX||1)));
+              const normGr=c.gr!==null?Math.min(1,Math.max(0,(c.gr-allYL)/((allYH-allYL)||1))):0.5;
+              const norm=c.gr!==null?normFp*0.35+normGr*0.65:normFp;
+              const _lo=[40,40,42],_hi=[233,74,14];
+              const baseCol="rgb("+Math.round(_lo[0]+(_hi[0]-_lo[0])*norm)+","+Math.round(_lo[1]+(_hi[1]-_lo[1])*norm)+","+Math.round(_lo[2]+(_hi[2]-_lo[2])*norm)+")";
+              const col=isSel?"#E94A0E":(c.inactive?"#9CA3AF":(c.isNew?"#3B82F6":baseCol));
+              const cy=c.isNew?P.t+6:(c.inactive?P.t+iH-6:yS(c.gr));
+              const isGlowing=filterActive&&liveCardIds&&liveCardIds.has(c.id);
+              const r=f.Card===c.id?10:(isGlowing?Math.max(8,(c.fp/allXX)*12):Math.max(6,(c.fp/allXX)*12));
+              const op=f.Card?(f.Card===c.id?0.9:0.15):filterActive?(isGlowing?0.92:0.1):(c.inactive?0.35:(c.isNew?0.8:0.65));
+              return<circle key={i}cx={xS(c.fp)}cy={cy}r={r}fill={col}opacity={op}stroke={isSel?"#FF8A1F":(isGlowing?t.fa:col)}strokeWidth={f.Card===c.id?2.5:(isGlowing?2.5:(c.isNew?2:1.5))}strokeDasharray={c.isNew?"4,2":"none"}style={{cursor:"pointer",transition:"all 0.25s"}}onClick={()=>{if(scDrag.current>=4)return;sf(p=>({...p,Card:p.Card===c.id?null:c.id}));}}onMouseEnter={e=>stp({x:e.clientX,y:e.clientY,c})}onMouseLeave={()=>stp(null)}/>;
+            })}
+            {bRectSc&&<rect x={bRectSc.x}y={bRectSc.y}width={bRectSc.w}height={bRectSc.h}fill="rgba(59,130,246,0.08)"stroke="#3B82F6"strokeWidth={1.5}strokeDasharray="4,3"/>}
+            </svg>
+          </div>
+          :<div style={{maxHeight:340,overflowY:"auto",borderRadius:8,border:"1px solid "+t.bd}}><table style={{width:"100%",borderCollapse:"collapse",fontFamily:"'Montserrat',sans-serif"}}><thead><tr style={{position:"sticky",top:0,background:t.cd,zIndex:2}}><th style={{...thS,width:"26%"}} onClick={()=>doSort("n")}>Cliente{arrow("n")}</th><th style={{...thS,width:"13%"}} onClick={()=>doSort("cc")}>CardCode{arrow("cc")}</th><th style={{...thS,width:"18%"}} onClick={()=>doSort("lastPurchase")}>Última Compra{arrow("lastPurchase")}</th><th style={{...thS,width:"16%",textAlign:"right"}} onClick={()=>doSort("fp")}>{metricLabel}{arrow("fp")}</th><th style={{...thS,width:"13%",textAlign:"center"}} onClick={()=>doSort("inactive")}>Estatus{arrow("inactive")}</th><th style={{...thS,width:"14%",textAlign:"right"}} onClick={()=>doSort("gr")}>Crecimiento{arrow("gr")}</th></tr></thead><tbody>{sortedCl.map((c,i)=>{const lpStr=c.lastPurchase?c.lastPurchase.toLocaleDateString("es-MX",{year:"numeric",month:"short",day:"numeric"}):"—";const isGrow=c.gr!==null&&c.gr>=0;return<tr key={i} style={{cursor:"default",background:i%2?t.nb:"transparent"}} onMouseEnter={e=>stp({x:e.clientX,y:e.clientY,c})} onMouseLeave={()=>stp(null)}><td style={{...tdS,fontWeight:500,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",maxWidth:0}}>{c.n||"—"}</td><td style={{...tdS,color:t.t2,fontFamily:"monospace",fontSize:10}}>{c.cc||"—"}</td><td style={{...tdS,color:t.t2,whiteSpace:"nowrap"}}>{lpStr}</td><td style={{...tdS,textAlign:"right",fontWeight:700,color:t.ac}}>{fmt(c.fp)}</td><td style={{...tdS,textAlign:"center"}}><span style={{padding:"2px 8px",borderRadius:20,fontSize:10,fontWeight:700,background:c.isNew?"#3B82F618":c.inactive?"#6B728018":"#10B98118",color:c.isNew?"#3B82F6":c.inactive?"#9CA3AF":"#10B981"}}>{c.isNew?"Nuevo":c.inactive?"Inactivo":"Activo"}</span></td><td style={{...tdS,textAlign:"right",fontWeight:700,color:c.isNew?"#3B82F6":(isGrow?t.po:t.ne),whiteSpace:"nowrap"}}>{c.isNew?"Primera compra":(isGrow?"▲":"▼")+" "+Math.abs(c.gr||0).toFixed(1)+"%"}</td></tr>;})}</tbody></table></div>
+        }
+        {tp&&tp.c&&<Tp x={tp.x}y={tp.y}t={t}c={<><b>{tp.c.n}</b>{tp.c.isNew&&<span style={{color:"#3B82F6",fontSize:10}}> · Nuevo</span>}{tp.c.inactive&&<span style={{color:"#9CA3AF",fontSize:10}}> · Inactivo</span>}<br/>{metricLabel}:{fmt(tp.c.fp)}<br/>{tp.c.gr!==null?"Crec:"+tp.c.gr.toFixed(1)+"%":"Primera compra"}</>}/>}
+      </div>;
+    }
+
+    function ScSO({tiCurCust,tiCurProds,gran,t,f,sf,metricLabel="Ventas Und.",noOl=false,invCoverage={},prodMetrics={}}){
+      const[entity,setEntity]=useState("clientes");
+      const[listView,setListView]=useState(false);
+      const[listSrt,setListSrt]=useState({k:"units",d:-1});
+      const[tp,stp]=useState(null);
+      const[zoom,setZoom]=useState(null);   // {xMin,xMax,yMin,yMax} en coordenadas de dato
+      const[brush,setBrush]=useState(null); // {sx,sy,cx,cy} en coordenadas SVG
+      const svgRef=useRef(null);
+      const dragCount=useRef(0);            // cuántos onMouseMove ocurrieron — distingue click vs drag
+      const baseRef=useRef(null);
+      const filterActive=Object.values(f||{}).some(v=>v!==null&&v!==undefined&&v!=="");
+      const selId=entity==="clientes"?f.Card:f.Item;
+      if(!filterActive)baseRef.current={tiCurCust:[...(tiCurCust||[])],tiCurProds:[...(tiCurProds||[])]};
+      useEffect(()=>{
+        if(!filterActive)baseRef.current={tiCurCust:[...(tiCurCust||[])],tiCurProds:[...(tiCurProds||[])]};
+      },[filterActive,tiCurCust,tiCurProds]);
+      const baseSnapshot=filterActive&&baseRef.current?baseRef.current:null;
+      const viewTiCurCust=baseSnapshot?baseSnapshot.tiCurCust:tiCurCust;
+      const viewTiCurProds=baseSnapshot?baseSnapshot.tiCurProds:tiCurProds;
+      const liveIds=filterActive?(entity==="clientes"?new Set((tiCurCust||[]).map(r=>r.Card)):new Set((tiCurProds||[]).map(r=>r.ItemName))):null;
+
+      const dots=useMemo(()=>{
+        if(entity==="clientes"){
+          const m={};
+          viewTiCurCust.forEach(r=>{
+            if(!r.Card)return;
+            if(!m[r.Card])m[r.Card]={id:r.Card,n:r.CardFName||r.Card,cardCode:r.CardCode||r.Card,units:0,soStores:0};
+            m[r.Card].units+=r.FP||0;
+            m[r.Card].soStores+=(r.pedidos||0);
+          });
+          return Object.values(m).filter(d=>d.units>0||d.soStores>0).map(d=>{
+            const inv_t=(invCoverage.clients||{})[d.cardCode]||0;
+            const tiendas=inv_t||d.soStores;
+            return{...d,tiendas,vpt:tiendas>0?d.units/tiendas:null};
+          });
+        }else{
+          const m={};
+          viewTiCurProds.forEach(r=>{
+            if(!r.ItemName||r.ItemName==="Sin informacion")return;
+            if(!m[r.ItemName])m[r.ItemName]={id:r.ItemName,n:r.ItemName,itemCode:r.ItemCode||"",units:0,soStores:0};
+            m[r.ItemName].units+=r.FP||0;
+            m[r.ItemName].soStores+=(r.pedidos||0);
+          });
+          return Object.values(m).filter(d=>d.units>0||d.soStores>0).map(d=>{
+            const inv_t=(invCoverage.products||{})[d.itemCode]||0;
+            const tiendas=inv_t||d.soStores;
+            const cr=(prodMetrics||{})[d.itemCode]?.conv_ratio??null;
+            return{...d,tiendas,vpt:tiendas>0?d.units/tiendas:null,conv_ratio:cr};
+          });
+        }
+      },[entity,viewTiCurCust,viewTiCurProds,invCoverage,prodMetrics]);
+
+      const visibleDots=useMemo(()=>{
+        if(!noOl||dots.length<4)return dots;
+        const vals=[...dots.map(d=>d.units)].sort((a,b)=>a-b);
+        const q1=vals[Math.floor(vals.length*0.25)]||0;
+        const q3=vals[Math.floor(vals.length*0.75)]||0;
+        const fence=q3+1.5*(q3-q1);
+        return dots.filter(d=>d.units<=fence);
+      },[dots,noOl]);
+
+      const W=540,H=154,P={t:19,r:22,b:42,l:51},iW=W-P.l-P.r,iH=H-P.t-P.b;
+      if(!visibleDots.length)return<div style={{color:t.t3,padding:40,textAlign:"center"}}>Sin datos</div>;
+
+      const allMaxT=Math.max(...visibleDots.map(d=>d.tiendas),1);
+      const allMaxU=Math.max(...visibleDots.map(d=>d.units),1);
+      const sortedT=[...visibleDots.map(d=>d.tiendas)].sort((a,b)=>a-b);
+      const medT=sortedT[Math.floor(sortedT.length/2)]||0;
+      const sortedU=[...visibleDots.map(d=>d.units)].sort((a,b)=>a-b);
+      const medU=sortedU[Math.floor(sortedU.length/2)]||0;
+      const p95T=sortedT.length>=8?sortedT[Math.floor(sortedT.length*0.95)]:allMaxT;
+      const p95U=sortedU.length>=8?sortedU[Math.floor(sortedU.length*0.95)]:allMaxU;
+
+      const xR=zoom?{min:zoom.xMin,max:zoom.xMax}:{min:0,max:p95T*1.12};
+      const yR=zoom?{min:zoom.yMin,max:zoom.yMax}:{min:0,max:p95U*1.12};
+      const xSpan=xR.max-xR.min||1, ySpan=yR.max-yR.min||1;
+      const xS=v=>Math.max(P.l,Math.min(W-P.r,P.l+((v-xR.min)/xSpan)*iW));
+      const yS=v=>Math.max(P.t,Math.min(P.t+iH,P.t+iH-((v-yR.min)/ySpan)*iH));
+
+      const getSvgPt=e=>{
+        const el=svgRef.current; if(!el)return{x:P.l,y:P.t};
+        const r=el.getBoundingClientRect();
+        return{
+          x:Math.max(P.l,Math.min(W-P.r,(e.clientX-r.left)*W/r.width)),
+          y:Math.max(P.t,Math.min(P.t+iH,(e.clientY-r.top)*H/r.height))
+        };
+      };
+      const svgToData=(sx,sy)=>({
+        tx:(sx-P.l)/iW*xSpan+xR.min,
+        uy:(P.t+iH-sy)/iH*ySpan+yR.min
+      });
+
+      const onMD=e=>{
+        if(e.button!==0)return;
+        stp(null); dragCount.current=0;
+        const pt=getSvgPt(e);
+        setBrush({sx:pt.x,sy:pt.y,cx:pt.x,cy:pt.y});
+      };
+      const onMM=e=>{
+        if(!brush)return;
+        dragCount.current++;
+        const pt=getSvgPt(e);
+        setBrush(b=>b?{...b,cx:pt.x,cy:pt.y}:null);
+      };
+      const onMU=e=>{
+        if(!brush)return;
+        const{sx,sy,cx,cy}=brush; setBrush(null);
+        if(dragCount.current<4||Math.abs(cx-sx)<8||Math.abs(cy-sy)<8)return;
+        const x1=Math.min(sx,cx),x2=Math.max(sx,cx);
+        const y1=Math.min(sy,cy),y2=Math.max(sy,cy);
+        const d1=svgToData(x1,y2), d2=svgToData(x2,y1);
+        setZoom({xMin:Math.max(0,d1.tx),xMax:d2.tx,yMin:Math.max(0,d1.uy),yMax:d2.uy});
+      };
+      const onML=()=>{setBrush(null);};
+
+      const isDragging=brush&&dragCount.current>=4;
+      const visDots=zoom?visibleDots.filter(d=>d.tiendas>=zoom.xMin&&d.tiendas<=zoom.xMax&&d.units>=zoom.yMin&&d.units<=zoom.yMax):visibleDots;
+      const yTicks=Array.from({length:5},(_,i)=>yR.min+ySpan/4*i);
+      const xTicks=Array.from({length:5},(_,i)=>Math.round(xR.min+xSpan/4*i));
+      const getCol=d=>{const n=Math.min(1,Math.max(0,d.units/(allMaxU||1)));const lo=[40,40,42],hi=[233,74,14];return"rgb("+Math.round(lo[0]+(hi[0]-lo[0])*n)+","+Math.round(lo[1]+(hi[1]-lo[1])*n)+","+Math.round(lo[2]+(hi[2]-lo[2])*n)+")";}
+      const bRect=isDragging?{x:Math.min(brush.sx,brush.cx),y:Math.min(brush.sy,brush.cy),w:Math.abs(brush.cx-brush.sx),h:Math.abs(brush.cy-brush.sy)}:null;
+
+      return<div style={{position:"relative"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10,flexWrap:"wrap",gap:8}}>
+          <div>
+            <div style={{fontSize:16,fontWeight:700,color:t.tx}}>Viabilidad</div>
+            <div style={{fontSize:11,color:t.t2}}>Distribución real × {metricLabel}</div>
+          </div>
+          <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
+            {!listView&&zoom&&<button onClick={()=>setZoom(null)}style={{padding:"4px 10px",fontSize:10,fontWeight:700,borderRadius:7,background:t.ac+"18",color:t.ac,border:"1px solid "+t.ac+"40",cursor:"pointer",fontFamily:"'Montserrat',sans-serif",display:"flex",alignItems:"center",gap:4,transition:"all 0.2s"}}><svg width="10"height="10"viewBox="0 0 24 24"fill="none"stroke="currentColor"strokeWidth="2.5"><path d="M3 12a9 9 0 1018 0 9 9 0 00-18 0"/><path d="M3 12h4m10 0h4M12 3v4m0 10v4"/></svg>Reset zoom</button>}
+            <select value={entity} onChange={e=>{setEntity(e.target.value);setZoom(null);}}style={{padding:"5px 12px",fontSize:11,fontWeight:600,borderRadius:8,border:"1px solid "+t.bd,background:t.cd,color:t.tx,fontFamily:"'Montserrat',sans-serif",outline:"none",cursor:"pointer"}}>
+              <option value="clientes">Clientes</option>
+              <option value="productos">Productos</option>
+            </select>
+            <div style={{display:"flex",gap:0,borderRadius:8,overflow:"hidden",border:"1px solid "+t.bd}}>
+              <button onClick={()=>setListView(false)}style={{padding:"5px 10px",fontSize:10,fontWeight:!listView?700:500,background:!listView?t.ac:"transparent",color:!listView?"#FFF":t.t2,border:"none",cursor:"pointer",fontFamily:"'Montserrat',sans-serif",display:"flex",alignItems:"center",gap:4,transition:"all 0.2s"}}><svg width="10"height="10"viewBox="0 0 24 24"fill="none"stroke="currentColor"strokeWidth="2"><circle cx="12"cy="12"r="2"/><circle cx="19"cy="12"r="2"/><circle cx="5"cy="12"r="2"/></svg>Gráfico</button>
+              <button onClick={()=>setListView(true)}style={{padding:"5px 10px",fontSize:10,fontWeight:listView?700:500,background:listView?t.ac:"transparent",color:listView?"#FFF":t.t2,border:"none",cursor:"pointer",fontFamily:"'Montserrat',sans-serif",display:"flex",alignItems:"center",gap:4,transition:"all 0.2s"}}><svg width="10"height="10"viewBox="0 0 24 24"fill="none"stroke="currentColor"strokeWidth="2"><line x1="8"y1="6"x2="21"y2="6"/><line x1="8"y1="12"x2="21"y2="12"/><line x1="8"y1="18"x2="21"y2="18"/><line x1="3"y1="6"x2="3.01"y2="6"/><line x1="3"y1="12"x2="3.01"y2="12"/><line x1="3"y1="18"x2="3.01"y2="18"/></svg>Lista</button>
+            </div>
+            <DlBtn getData={()=>dots.map(dot=>({Nombre:dot.n,"Tiendas c/Inventario":dot.tiendas,[metricLabel]:dot.units,"VPT (und/tienda)":dot.vpt!=null?Math.round(dot.vpt):"","PC (%)":dot.conv_ratio!=null?Math.round(dot.conv_ratio*100):""}))} name="viabilidad" t={t}/>
+          </div>
+        </div>
+        {listView&&(()=>{
+          const doLs=k=>setListSrt(p=>({k,d:p.k===k?-p.d:-1}));
+          const arrow=k=>listSrt.k===k?(listSrt.d>0?" ▲":" ▼"):"";
+          const showPc=entity==="productos";
+          const getQuad=d=>{const hiT=d.tiendas>=medT,hiU=d.units>=medU;if(hiT&&hiU)return{l:"⭐ Éxito",c:t.po};if(!hiT&&hiU)return{l:"⚡ Alta vel.",c:"#3B82F6"};if(hiT&&!hiU)return{l:"📦 Sin rot.",c:"#F59E0B"};return{l:"💤 Sin tracc.",c:t.t3};};
+          const qOrd={"⭐ Éxito":0,"⚡ Alta vel.":1,"📦 Sin rot.":2,"💤 Sin tracc.":3};
+          const sorted=[...visibleDots].sort((a,b)=>{
+            if(listSrt.k==="n")return listSrt.d*(String(a.n)<String(b.n)?-1:1);
+            if(listSrt.k==="quad"){const qa=getQuad(a).l,qb=getQuad(b).l;return listSrt.d*((qOrd[qa]??9)-(qOrd[qb]??9));}
+            return listSrt.d*((a[listSrt.k]||0)-(b[listSrt.k]||0));
+          });
+          const thS={fontSize:10,fontWeight:700,color:t.t2,textTransform:"uppercase",letterSpacing:0.5,padding:"7px 6px",cursor:"pointer",userSelect:"none",borderBottom:"2px solid "+t.bd,textAlign:"left",whiteSpace:"nowrap",background:t.cd};
+          const tdS={fontSize:11,padding:"6px 6px",borderBottom:"1px solid "+t.bd+"66",color:t.tx};
+          return<div style={{maxHeight:280,overflowY:"auto",borderRadius:8,border:"1px solid "+t.bd}}>
+            <table style={{width:"100%",borderCollapse:"collapse",fontFamily:"'Montserrat',sans-serif"}}>
+              <thead><tr style={{position:"sticky",top:0,zIndex:2}}>
+                <th style={{...thS,width:"35%"}} onClick={()=>doLs("n")}>Nombre{arrow("n")}</th>
+                <th style={{...thS,width:"12%",textAlign:"right"}} onClick={()=>doLs("tiendas")}>Tiendas{arrow("tiendas")}</th>
+                <th style={{...thS,width:"15%",textAlign:"right"}} onClick={()=>doLs("units")}>{metricLabel}{arrow("units")}</th>
+                <th style={{...thS,width:"12%",textAlign:"right"}} onClick={()=>doLs("vpt")}>VPT{arrow("vpt")}</th>
+                {showPc&&<th style={{...thS,width:"10%",textAlign:"right"}} onClick={()=>doLs("conv_ratio")}>PC%{arrow("conv_ratio")}</th>}
+                <th style={{...thS,width:"16%",cursor:"pointer"}} onClick={()=>doLs("quad")}>Cuadrante{arrow("quad")}</th>
+              </tr></thead>
+              <tbody>{sorted.map((d,i)=>{
+                const isSel=selId===d.id;
+                const q=getQuad(d);
+                return<tr key={i}style={{background:isSel?t.fa+"10":"transparent",cursor:"pointer"}}
+                  onClick={()=>{if(entity==="clientes")sf(p=>({...p,Card:p.Card===d.id?null:d.id}));else sf(p=>({...p,Item:p.Item===d.id?null:d.id}));}}
+                  onMouseEnter={e=>stp({x:e.clientX,y:e.clientY,d})} onMouseLeave={()=>stp(null)}>
+                  <td style={{...tdS,fontWeight:isSel?700:400,color:isSel?t.ac:t.tx,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",maxWidth:0}}>{d.n}</td>
+                  <td style={{...tdS,textAlign:"right",fontWeight:600}}>{FN(d.tiendas)}</td>
+                  <td style={{...tdS,textAlign:"right",fontWeight:700}}>{FN(Math.round(d.units))}</td>
+                  <td style={{...tdS,textAlign:"right",color:"#3B82F6",fontWeight:600}}>{d.vpt!=null?FN(Math.round(d.vpt)):"—"}</td>
+                  {showPc&&<td style={{...tdS,textAlign:"right",color:"#F59E0B",fontWeight:600}}>{d.conv_ratio!=null?Math.round(d.conv_ratio*100)+"%":"—"}</td>}
+                  <td style={{...tdS}}><span style={{fontSize:9,fontWeight:700,color:q.c,background:q.c+"15",borderRadius:4,padding:"2px 5px",whiteSpace:"nowrap"}}>{q.l}</span></td>
+                </tr>;
+              })}</tbody>
+            </table>
+          </div>;
+        })()}
+        {!listView&&<svg ref={svgRef}width="100%"viewBox={"0 0 "+W+" "+H}style={{overflow:"visible",cursor:isDragging?"crosshair":"default",userSelect:"none"}}
+          onMouseDown={onMD}onMouseMove={onMM}onMouseUp={onMU}onMouseLeave={onML}>
+          {/* Grid y ticks */}
+          {yTicks.map((v,i)=><g key={i}>
+            <line x1={P.l}x2={W-P.r}y1={yS(v)}y2={yS(v)}stroke={t.bd}strokeWidth={i===0?1.2:0.5}/>
+            <text x={P.l-6}y={yS(v)+4}textAnchor="end"fontSize={9}fill={t.t3}>{FN(Math.round(v))}</text>
+          </g>)}
+          {xTicks.map((v,i)=><text key={i}x={xS(v)}y={H-P.b+14}textAnchor="middle"fontSize={9}fill={t.t3}>{FN(v)}</text>)}
+          {/* Líneas de mediana (solo si están en rango) */}
+          {medT>0&&medT>=xR.min&&medT<=xR.max&&<line x1={xS(medT)}x2={xS(medT)}y1={P.t}y2={P.t+iH}stroke={t.t2}strokeWidth={1}strokeDasharray="4,3"opacity={0.4}/>}
+          {medU>0&&medU>=yR.min&&medU<=yR.max&&<line x1={P.l}x2={W-P.r}y1={yS(medU)}y2={yS(medU)}stroke={t.t2}strokeWidth={1}strokeDasharray="4,3"opacity={0.4}/>}
+          {medT>0&&medU>0&&medT>=xR.min&&medT<=xR.max&&medU>=yR.min&&medU<=yR.max&&<>
+            <rect x={xS(medT)} y={P.t} width={W-P.r-xS(medT)} height={yS(medU)-P.t} fill="#22C55E" opacity={0.05}/>
+            <rect x={P.l} y={P.t} width={xS(medT)-P.l} height={yS(medU)-P.t} fill="#3B82F6" opacity={0.05}/>
+            <rect x={xS(medT)} y={yS(medU)} width={W-P.r-xS(medT)} height={P.t+iH-yS(medU)} fill="#F59E0B" opacity={0.04}/>
+            <rect x={P.l} y={yS(medU)} width={xS(medT)-P.l} height={P.t+iH-yS(medU)} fill="#6B7280" opacity={0.03}/>
+            <text x={(xS(medT)+W-P.r)/2}y={(P.t+yS(medU))/2}textAnchor="middle"fontSize={8}fill={t.po}opacity={0.85}>⭐ Éxito</text>
+            <text x={(P.l+xS(medT))/2}y={(P.t+yS(medU))/2}textAnchor="middle"fontSize={8}fill="#3B82F6"opacity={0.85}>⚡ Alta vel.</text>
+            <text x={(xS(medT)+W-P.r)/2}y={(yS(medU)+P.t+iH)/2}textAnchor="middle"fontSize={8}fill="#F59E0B"opacity={0.65}>📦 Sin rot.</text>
+            <text x={(P.l+xS(medT))/2}y={(yS(medU)+P.t+iH)/2}textAnchor="middle"fontSize={8}fill={t.t3}opacity={0.65}>💤 Sin tracc.</text>
+          </>}
+          <text x={P.l+iW/2}y={H-P.b+30}textAnchor="middle"fontSize={10}fill={t.t2}fontWeight={600}>Tiendas con Inventario</text>
+          <text x={14}y={P.t+iH/2}textAnchor="middle"fontSize={10}fill={t.t2}fontWeight={600}transform={"rotate(-90 14 "+(P.t+iH/2)+")"}>{metricLabel}</text>
+          {/* Overlay transparente — fuerza cursor crosshair en zona del plot */}
+          <rect x={P.l}y={P.t}width={iW}height={iH}fill="transparent"style={{cursor:"crosshair"}}/>
+          {/* Puntos */}
+          {visDots.map((d,i)=>{
+            const col=getCol(d);
+            const isSel=selId===d.id;
+            const isGlowing=filterActive&&liveIds&&liveIds.has(d.id);
+            const r=isSel?9:(isGlowing?Math.max(6,Math.min(10,(d.units/allMaxU)*8+4)):Math.max(4,Math.min(8,(d.units/allMaxU)*8+3)));
+            const op=selId?(isSel?0.95:0.15):filterActive?(isGlowing?0.95:0.1):0.72;
+            return<circle key={i}cx={xS(d.tiendas)}cy={yS(d.units)}r={r}fill={isSel?"#E94A0E":col}opacity={op}stroke={isSel?"#FF8A1F":(isGlowing?t.fa:col)}strokeWidth={isSel?2.5:(isGlowing?2.5:1)}style={{cursor:isDragging?"crosshair":"pointer",transition:"all 0.2s"}}
+              onClick={()=>{if(dragCount.current>=4)return;if(entity==="clientes")sf(p=>({...p,Card:p.Card===d.id?null:d.id}));else sf(p=>({...p,Item:p.Item===d.id?null:d.id}));}}
+              onMouseEnter={e=>{if(brush)return;stp({x:e.clientX,y:e.clientY,d});}}
+              onMouseLeave={()=>stp(null)}/>;
+          })}
+          {/* Rectángulo de selección (brush) */}
+          {bRect&&<rect x={bRect.x}y={bRect.y}width={bRect.w}height={bRect.h}fill="rgba(59,130,246,0.07)"stroke="#3B82F6"strokeWidth={1.5}strokeDasharray="5,3"rx={2}style={{pointerEvents:"none"}}/>}
+          {/* Indicador de zoom activo */}
+          {zoom&&<text x={W-P.r}y={P.t-6}textAnchor="end"fontSize={8}fill={t.ac}fontWeight={600}>zoom activo</text>}
+        </svg>}
+        {!listView&&<div style={{display:"flex",gap:8,justifyContent:"center",marginTop:4,flexWrap:"wrap",fontSize:10,color:t.t2,alignItems:"center"}}>
+          <span style={{display:"flex",alignItems:"center",gap:5}}><span style={{width:8,height:8,borderRadius:"50%",background:"rgb(40,40,42)",display:"inline-block",border:"1px solid #555"}}/>{metricLabel} bajo</span>
+          <span style={{width:48,height:7,borderRadius:4,background:"linear-gradient(to right,rgb(40,40,42),#E94A0E)",display:"inline-block",flexShrink:0}}/>
+          <span style={{display:"flex",alignItems:"center",gap:5}}><span style={{width:8,height:8,borderRadius:"50%",background:"#E94A0E",display:"inline-block"}}/>{metricLabel} alto</span>
+          {!zoom&&<span style={{fontSize:9,color:t.t3,marginLeft:6,fontStyle:"italic"}}>arrastrá para hacer zoom</span>}
+        </div>}
+        {tp&&tp.d&&!brush&&<Tp x={tp.x}y={tp.y}t={t}c={<><b>{tp.d.n}</b><br/>Tiendas c/inventario: {FN(tp.d.tiendas)}<br/>{metricLabel}: {FN(Math.round(tp.d.units))}{tp.d.vpt!=null&&<><br/>VPT: {FN(Math.round(tp.d.vpt))} und/tienda</>}{tp.d.conv_ratio!=null&&<><br/>PC: {Math.round(tp.d.conv_ratio*100)}% conversión SO/SI</>}</>}/>}
+      </div>;
+    }
+
+    function De({d,dProds,f,sf,t,setTi,ti,tiPeriods,gran,tiCurKey,metricLabel,isCurrency}){
+      const fmt=isCurrency===false?FN:F$;
+      const preDensRef=useRef(null);
+      const densityActiveRef=useRef(false);
+      const densityActive=f.Dia!==null||f.Dow!==null||f.Wom!==null||f.Mes!==null||f.Sem!==null||(gran==="day"&&tiCurKey!==null);
+      densityActiveRef.current=densityActive;
+      if(!densityActive&&d.length)preDensRef.current={d:[...d],dProds:[...(dProds||[])]};
+      useEffect(()=>{if(!densityActiveRef.current&&d.length)preDensRef.current={d:[...d],dProds:[...(dProds||[])]};},[d,dProds]);
+      const srcD=densityActive&&preDensRef.current?preDensRef.current.d:d;
+      const srcP=densityActive&&preDensRef.current?preDensRef.current.dProds:dProds;
+      /* Derivar el año a mostrar del período seleccionado */
+      const viewY=useMemo(()=>{
+        if(tiCurKey!==null){
+          if(gran==="year")return tiCurKey;
+          if(gran==="month")return Math.floor(tiCurKey/100);
+          if(gran==="quarter")return Math.floor(tiCurKey/10);
+          if(gran==="week")return Math.floor(tiCurKey/100);
+          if(gran==="day")return Math.floor(tiCurKey/10000);
+        }
+        return srcD.length?srcD.reduce((a,r)=>r.Ano>a?r.Ano:a,0):new Date().getFullYear();
+      },[srcD,gran,tiCurKey]);
+      const yd=useMemo(()=>srcD.filter(r=>r.Ano===viewY),[srcD,viewY]);
+      const availMos = useMemo(()=>{
+        const ms = new Set(yd.map(r=>r.Mes));
+        return [...ms].sort((a,b)=>a-b);
+      },[yd]);
+      // 🔥 TOP MES REAL (no el último)
+      const topMo = useMemo(()=>{
+        const m = {};
+        yd.forEach(r=>{
+          m[r.Mes] = (m[r.Mes] || 0) + r.FP;
+        });
+
+        let best = { m: null, fp: 0 };
+
+        Object.entries(m).forEach(([k,v])=>{
+          if(v > best.fp) best = { m: +k, fp: v };
+        });
+
+        return best.m;
+      },[yd]);
+
+      const currentMonth=useMemo(()=>{
+        const now=new Date();
+        return now.getMonth()+1;
+      },[]);
+      const currentDay=useMemo(()=>new Date().getDate(),[]);
+      const currentYear=useMemo(()=>new Date().getFullYear(),[]);
+      const isCurrentPeriod=sm===currentMonth&&viewY===currentYear;
+      const defaultDayMonth=useMemo(()=>{
+        if(gran==="year"||gran==="quarter")return topMo||availMos[availMos.length-1]||1;
+        if(gran==="week")return availMos[availMos.length-1]||currentMonth||1;
+        return availMos.includes(currentMonth)?currentMonth:topMo||availMos[availMos.length-1]||1;
+      },[availMos,currentMonth,topMo,gran]);
+      const[localMes,setLocalMes]=useState(null);
+      // Mes seleccionado — navegación local del calendario (no toca el filtro global)
+      const rangeTopMonth=useMemo(()=>{
+        const m={};
+        yd.forEach(r=>{m[r.Mes]=(m[r.Mes]||0)+r.FP;});
+        let best=defaultDayMonth||1,fp=-1;
+        Object.entries(m).forEach(([mo,v])=>{if(v>fp){best=+mo;fp=v;}});
+        return best;
+      },[yd,defaultDayMonth]);
+      const sm=gran==="day"&&tiCurKey!==null?Math.floor(tiCurKey/100)%100:gran==="month"&&tiCurKey!==null?tiCurKey%100:(localMes||f.Mes||((ti&&ti.rangeMode)||gran==="quarter"||gran==="year"?rangeTopMonth:defaultDayMonth));
+      const[tp,stp]=useState(null);
+      const[op,sop]=useState(false);
+      const[deView,setDeView]=useState("day");const[hovDe,sHovDe]=useState(null);const deUid=React.useId();const gDeD=`deD-${deUid}`,gDeH=`deH-${deUid}`;
+      const advancedViewsEnabled=gran==="quarter"||gran==="year"||gran==="month";
+      const deViews=advancedViewsEnabled
+        ?[{id:"day",lb:"Diario"},{id:"dow",lb:"Días S."},{id:"wom",lb:"Semanas"},{id:"mon",lb:"Meses"}]
+        :[{id:"day",lb:"Diario"}];
+      useEffect(()=>{
+        if(!advancedViewsEnabled&&deView!=="day")setDeView("day");
+        if(deView!=="day")sop(false);
+      },[advancedViewsEnabled,deView]);
+      useEffect(()=>{setLocalMes(null);},[f.Mes,gran]);
+      const densityScope=useMemo(()=>{
+        if(gran==="quarter"&&tiCurKey!==null){
+          const yr=Math.floor(tiCurKey/10);
+          const q=tiCurKey%10;
+          return yd.filter(r=>Math.ceil(r.Mes/3)===q&&r.Ano===yr);
+        }
+        if(gran==="year"&&tiCurKey!==null){
+          return yd.filter(r=>r.Ano===tiCurKey);
+        }
+        if(gran==="month"&&tiCurKey!==null){
+          return yd.filter(r=>r.Mes===tiCurKey%100);
+        }
+        return yd;
+      },[yd,gran,tiCurKey]);
+      const densityScopeLabel=useMemo(()=>{
+        if(gran==="quarter"&&tiCurKey!==null){
+          return "Q"+(tiCurKey%10)+" "+Math.floor(tiCurKey/10);
+        }
+        if(gran==="year"&&tiCurKey!==null){
+          return String(tiCurKey);
+        }
+        if(gran==="month"&&tiCurKey!==null){
+          return MOF[(tiCurKey%100)-1]+" "+Math.floor(tiCurKey/100);
+        }
+        return String(viewY);
+      },[gran,tiCurKey,viewY]);
+      /* Data para vistas de barra */
+      const dowData=useMemo(()=>{const d=[{dow:0,label:"Lun",fp:0},{dow:1,label:"Mar",fp:0},{dow:2,label:"Mié",fp:0},{dow:3,label:"Jue",fp:0},{dow:4,label:"Vie",fp:0},{dow:5,label:"Sáb",fp:0},{dow:6,label:"Dom",fp:0}];densityScope.forEach(r=>{d[getDowIdx(r)].fp+=r.FP;});return d;},[densityScope]);
+      const womData=useMemo(()=>Array.from({length:5},(_,i)=>({sem:i+1,label:"Sem "+(i+1),fp:0})).map(x=>{const fp=densityScope.filter(r=>getWomIdx(r)===x.sem).reduce((s,r)=>s+r.FP,0);return{...x,fp};}).filter(x=>x.fp>0),[densityScope]);
+      const monData=useMemo(()=>{const m={};densityScope.forEach(r=>{if(!m[r.Mes])m[r.Mes]=0;m[r.Mes]+=r.FP;});return Array.from({length:12},(_,i)=>({mo:i+1,label:MO[i],fp:m[i+1]||0})).filter(x=>advancedViewsEnabled?x.fp>0:true);},[densityScope,advancedViewsEnabled]);
+      const{days,top,nar}=useMemo(()=>{
+        const md=yd.filter(r=>r.Mes===sm);
+        const dm={};md.forEach(r=>{dm[r.Dia]=(dm[r.Dia]||0)+r.FP;});
+        const dim=new Date(viewY,sm,0).getDate();
+        const dA=[];for(let i=1;i<=dim;i++)dA.push({day:i,val:dm[i]||0});
+        // Top producto: usar dProds (tiene ItemName) si está disponible
+        const pm={};
+        const pSrc=(srcP||[]).filter(r=>r.Ano===viewY&&r.Mes===sm);
+        const pFallback=pSrc.length?pSrc:(srcP&&srcP.length?srcP:null);
+        if(pFallback){pFallback.forEach(r=>{if(r.ItemName&&r.ItemName!=="Sin informacion")pm[r.ItemName]=(pm[r.ItemName]||0)+r.FP;});}
+        else{(f.Dia?md.filter(r=>r.Dia===f.Dia):md).forEach(r=>{if(r.ItemName)pm[r.ItemName]=(pm[r.ItemName]||0)+r.FP;});}
+        let tp={n:"—",fp:0};Object.entries(pm).forEach(([k,v])=>{if(k&&k!=="Sin informacion"&&v>tp.fp)tp={n:k,fp:v};});
+        const tot=md.reduce((s,r)=>s+r.FP,0);
+        const wm={};md.forEach(r=>{const s=r.Sem!=null?r.Sem:Math.ceil((r.Dia||1)/7);wm[s]=(wm[s]||0)+r.FP;});
+        let bw={n:1,fp:0};Object.entries(wm).forEach(([w,v])=>{const n=+w;if(!isNaN(n)&&v>bw.fp)bw={n,fp:v};});
+        return{days:dA,top:tp,nar:{tot,bw,avg:dim>0?tot/dim:0,mn:MOF[sm-1]}};
+      },[yd,sm,viewY,f.Dia,srcP]);
+      const mx=Math.max(...days.map(x=>x.val),1);
+      const maxDayIdx=days.length?days.reduce((mi,d,i,arr)=>d.val>arr[mi].val?i:mi,0):-1;
+      const cs=v=>{const tt=Math.min(v/(mx||1),1);const lo=t===TH.dark?[28,28,28]:[240,240,240];const hi=[233,74,14];return"rgb("+Math.round(lo[0]+(hi[0]-lo[0])*tt)+","+Math.round(lo[1]+(hi[1]-lo[1])*tt)+","+Math.round(lo[2]+(hi[2]-lo[2])*tt)+")";};
+      const firstDow=new Date(viewY,sm-1,1).getDay();
+      const offset=(firstDow+6)%7;
+      const numWeeks=Math.ceil((offset+days.length)/7);
+      const colTotals=Array(7).fill(0);
+      days.forEach((x,i)=>{colTotals[(offset+i)%7]+=x.val;});
+      const rowTotals=Array(numWeeks).fill(0);
+      days.forEach((x,i)=>{rowTotals[Math.floor((offset+i)/7)]+=x.val;});
+      const mxRow=Math.max(...rowTotals,1);
+      const mxCol=Math.max(...colTotals,1);
+      const csT=(v,mx2)=>{const tt=Math.min(v/(mx2||1),1);const lo=t===TH.dark?[28,28,28]:[240,240,240];const hi=[233,74,14];return"rgb("+Math.round(lo[0]+(hi[0]-lo[0])*tt)+","+Math.round(lo[1]+(hi[1]-lo[1])*tt)+","+Math.round(lo[2]+(hi[2]-lo[2])*tt)+")";};
+      const isT = sm === topMo;
+      /* helper: tooltip label para barras */
+      const barTp=tp&&tp.bar;
+      /* SVG helpers para gráficos de barra */
+      const deHBar=(data,barColor,onBarClick,isActive)=>{
+        const maxV=Math.max(...data.map(d=>d.fp),1);
+        const rowH=34,pad={l:72,r:96,t:16,b:26},W=680;
+        const H=data.length*rowH+pad.t+pad.b,iW=W-pad.l-pad.r;
+        const hasActive=data.some(d=>isActive&&isActive(d));
+        const maxIdx=data.reduce((mi,d,i,arr)=>d.fp>arr[mi].fp?i:mi,0);
+        return<svg width="100%"viewBox={"0 0 "+W+" "+H}style={{display:"block",overflow:"visible"}}>
+          <defs><linearGradient id={gDeD} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#3d3d3d"/><stop offset="100%" stopColor="#1c1c1c"/></linearGradient><linearGradient id={gDeH} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#FF8A1F"/><stop offset="55%" stopColor="#E94A0E"/><stop offset="100%" stopColor="#5C1A00"/></linearGradient></defs>
+          {[0.25,0.5,0.75,1].map((p,i)=>{const x=pad.l+p*iW;return<g key={i}><line x1={x}x2={x}y1={pad.t}y2={H-pad.b}stroke={t.bd}strokeWidth={0.8}strokeDasharray="4,3"/><text x={x}y={H-pad.b+18}textAnchor="middle"fontSize={11}fill={t.t3}fontWeight={500}>{fmt(maxV*p)}</text></g>;})}
+          {data.map((d,i)=>{const cy=pad.t+rowH*i+rowH/2,bH=Math.round(rowH*0.58),y=cy-bH/2,bW=(d.fp/maxV)*iW,active=isActive?isActive(d):false,isHot=hasActive?active:(hovDe!==null?hovDe===i:i===maxIdx),rxv=Math.min(6,bH/2,Math.max(bW,5)/2);return<g key={i}onMouseEnter={e=>{sHovDe(i);stp({x:e.clientX,y:e.clientY,bar:d});}}onMouseLeave={()=>{sHovDe(null);stp(null);}}onClick={()=>onBarClick&&onBarClick(d)} style={{cursor:onBarClick?"pointer":"default"}}>
+            <text x={pad.l-14}y={cy+5}textAnchor="end"fontSize={14}fill={isHot?t.ac:t.tx}fontWeight={isHot?700:600}>{d.label}</text>
+            <rect x={pad.l}y={y}width={Math.max(bW,5)}height={bH}rx={rxv}fill={isHot?`url(#${gDeH})`:`url(#${gDeD})`}/>
+            <text x={W-pad.r+12}y={cy+5}fontSize={13}fill={isHot?t.ac:t.tx}fontWeight={700}>{fmt(d.fp)}</text>
+          </g>;})}
+          <line x1={pad.l}x2={pad.l}y1={pad.t}y2={H-pad.b}stroke={t.bd}strokeWidth={1.2}/>
+        </svg>;};
+      const deVBar=(data,onBarClick,isActive)=>{
+        const maxV=Math.max(...data.map(d=>d.fp),1),W=680,H=240,pad={l:61,r:13,t:16,b:40};
+        const iW=W-pad.l-pad.r,iH=H-pad.t-pad.b,bW=Math.min(54,iW/Math.max(data.length,1)*0.65),gap=iW/Math.max(data.length,1);
+        const hasActive=data.some(d=>isActive&&isActive(d));
+        const maxIdx=data.reduce((mi,d,i,arr)=>d.fp>arr[mi].fp?i:mi,0);
+        return<svg width="100%"viewBox={"0 0 "+W+" "+H}style={{display:"block",overflow:"visible"}}>
+          <defs><linearGradient id={gDeD} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#3d3d3d"/><stop offset="100%" stopColor="#1c1c1c"/></linearGradient><linearGradient id={gDeH} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#FF8A1F"/><stop offset="55%" stopColor="#E94A0E"/><stop offset="100%" stopColor="#5C1A00"/></linearGradient></defs>
+          {[0,0.25,0.5,0.75,1].map((p,i)=>{const v=maxV*p,y=pad.t+iH-p*iH;return<g key={i}><line x1={pad.l}x2={W-pad.r}y1={y}y2={y}stroke={t.bd}strokeWidth={p===0?1.2:0.7}strokeDasharray={p>0?"3,3":null}opacity={p>0?0.4:1}/><text x={pad.l-10}y={y+5}textAnchor="end"fontSize={11}fill={t.t3}fontWeight={600}>{fmt(v)}</text></g>;})}
+          {data.map((d,i)=>{const x=pad.l+gap*i+(gap-bW)/2,bH=(d.fp/maxV)*iH||0,by=pad.t+iH-bH,active=isActive?isActive(d):false,isHot=hasActive?active:(hovDe!==null?hovDe===i:i===maxIdx),rxv=Math.min(4,bW/2,Math.max(bH,0)/2);return<g key={i}onMouseEnter={e=>{sHovDe(i);stp({x:e.clientX,y:e.clientY,bar:d});}}onMouseLeave={()=>{sHovDe(null);stp(null);}}onClick={()=>onBarClick&&onBarClick(d)} style={{cursor:onBarClick?"pointer":"default"}}>
+            <rect x={x}y={by}width={bW}height={Math.max(bH,0)}rx={rxv}ry={rxv}fill={d.fp>0?(isHot?`url(#${gDeH})`:`url(#${gDeD})`):"transparent"}/>
+            {bH>14&&<text x={x+bW/2}y={by-6}textAnchor="middle"fontSize={11}fill={isHot?t.fa:t.ac}fontWeight={700}>{fmt(d.fp)}</text>}
+            <text x={x+bW/2}y={H-16}textAnchor="middle"fontSize={13}fill={isHot?t.ac:t.t2}fontWeight={isHot?700:600}>{d.label}</text>
+          </g>;})}
+        </svg>;};
+      const toggleDensityFilter=next=>{
+        if(!densityActive)preDensRef.current={d:[...(d||[])],dProds:[...(dProds||[])]};
+        sf(p=>({...p,Dia:null,Dow:null,Wom:null,Mes:null,Sem:null,...next}));
+      };
+      const densityChartWrap={width:"100%",paddingTop:8};
+      return<div style={{position:"relative"}}>
+        {/* HEADER */}
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10,flexWrap:"wrap",gap:8}}>
+          <div><div style={{fontSize:16,fontWeight:700,color:t.tx}}>Densidad Diaria</div><div style={{fontSize:11,color:t.t2}}>{metricLabel||"FULLPRICE"} - {advancedViewsEnabled&&deView!=="day"?densityScopeLabel:viewY}</div></div>
+          <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+            {/* View mode buttons */}
+            <div style={{display:"flex",gap:0,borderRadius:8,overflow:"hidden",border:"1px solid "+t.bd}}>
+              {deViews.map(v=><button key={v.id}type="button"onClick={()=>setDeView(v.id)}style={{padding:"5px 9px",fontSize:10,fontWeight:deView===v.id?700:500,background:deView===v.id?t.ac:"transparent",color:deView===v.id?"#FFF":t.t2,border:"none",cursor:"pointer",fontFamily:"'Montserrat',sans-serif",transition:"all 0.2s"}}>{v.lb}</button>)}
+            </div>
+            <DlBtn getData={()=>yd.map(r=>({Anio:r.Ano,Mes:r.Mes,Dia:r.Dia,Semana:r.Sem,[metricLabel]:r.FP}))} name="densidad-diaria" t={t}/>
+            {deView==="day"&&isCurrentPeriod&&<button type="button" onClick={()=>toggleDensityFilter({Dia:f.Dia===currentDay?null:currentDay})} style={{padding:"5px 10px",fontSize:10,fontWeight:700,background:f.Dia===currentDay?t.ac+"20":"transparent",color:f.Dia===currentDay?t.ac:t.t2,border:"1px solid "+(f.Dia===currentDay?t.ac+"50":t.bd),borderRadius:8,cursor:"pointer",fontFamily:"'Montserrat',sans-serif",letterSpacing:"0.04em"}}>HOY</button>}
+            {/* Month dropdown solo para la vista diaria */}
+            {deView==="day"&&<div style={{position:"relative"}}><button type="button"onClick={()=>sop(!op)}style={{background:isT?t.ac+"12":t.db,border:"1px solid "+(isT?t.ac+"40":t.dd),borderRadius:8,padding:"6px 12px",fontSize:12,fontWeight:600,color:t.tx,cursor:"pointer",fontFamily:"'Montserrat',sans-serif",display:"flex",alignItems:"center",gap:6}}>{isT&&<span style={{fontSize:9,background:t.ac,color:"#FFF",borderRadius:4,padding:"1px 5px",fontWeight:700}}>TOP</span>}{MOF[sm-1]}<span style={{fontSize:8}}>▼</span></button>{op&&<div style={{position:"absolute",top:"100%",right:0,marginTop:4,background:t.db,border:"1px solid "+t.dd,borderRadius:10,boxShadow:t.sh,zIndex:100,maxHeight:220,overflowY:"auto",minWidth:150}}>{topMo&&<div onClick={()=>{setLocalMes(topMo);sop(false);}}style={{padding:"8px 14px",fontSize:12,color:t.ac,cursor:"pointer",fontWeight:isT?700:600,borderBottom:"1px solid "+t.bd,display:"flex",alignItems:"center",gap:6}}><span style={{fontSize:9,background:t.ac,color:"#FFF",borderRadius:4,padding:"1px 5px"}}>TOP</span>{MOF[(topMo||1)-1]}</div>}{availMos.map(mo=><div key={mo}onClick={()=>{setLocalMes(mo);sop(false);}}style={{padding:"7px 14px",fontSize:12,color:t.tx,cursor:"pointer",fontWeight:sm===mo?700:400}}>{MOF[mo-1]}</div>)}</div>}</div>}
+          </div>
+        </div>
+        {/* === VISTA: DIAS DE LA SEMANA (barras horizontales) === */}
+        {deView==="dow"&&<div style={densityChartWrap}>{deHBar(dowData,t===TH.dark?"#E5E7EB":"#374151",d=>toggleDensityFilter({Dow:f.Dow===d.dow?null:d.dow}),d=>f.Dow===d.dow)}{barTp&&<Tp x={tp.x}y={tp.y}t={t}c={<><b>{barTp.label}</b><br/>{metricLabel||"FP"}: {fmt(barTp.fp)}</>}/>}</div>}
+        {/* === VISTA: SEMANAS DEL MES (barras horizontales) === */}
+        {deView==="wom"&&<div style={densityChartWrap}>{womData.length?deHBar(womData,"#10B981",d=>toggleDensityFilter({Wom:f.Wom===d.sem?null:d.sem}),d=>f.Wom===d.sem):<div style={{color:t.t3,padding:30,textAlign:"center",width:"100%"}}>Sin datos</div>}{barTp&&<Tp x={tp.x}y={tp.y}t={t}c={<><b>{barTp.label}</b><br/>{metricLabel||"FP"}: {fmt(barTp.fp)}</>}/>}</div>}
+        {/* === VISTA: MESES (columnas verticales) === */}
+        {deView==="mon"&&<div style={densityChartWrap}>{deVBar(monData,d=>toggleDensityFilter({Mes:f.Mes===d.mo?null:d.mo}),d=>f.Mes===d.mo)}{barTp&&<Tp x={tp.x}y={tp.y}t={t}c={<><b>{barTp.label}</b><br/>{metricLabel||"FP"}: {fmt(barTp.fp)}</>}/>}</div>}
+        {/* === VISTA: DIARIO (heatmap original) === */}
+        {deView==="day"&&<><div style={{display:"flex",gap:16,alignItems:"flex-start",flexWrap:"wrap"}}><div><div style={{display:"flex",gap:3,marginBottom:4,alignItems:"center"}}>{["L","M","X","J","V","S","D"].map(x=><div key={x}style={{width:24,fontSize:9,fontWeight:600,color:t.t3,textAlign:"center"}}>{x}</div>)}<div style={{width:20}}/><div style={{width:24,fontSize:9,fontWeight:600,color:t.t3,textAlign:"center"}}>Σ</div></div>{Array.from({length:numWeeks},(_,row)=><div key={row}style={{display:"flex",gap:3,marginBottom:3,alignItems:"center"}}>{Array.from({length:7},(_,col)=>{const idx=row*7+col-offset;const day=idx>=0&&idx<days.length?days[idx]:null;return day?<div key={col}style={{width:24,height:24,borderRadius:4,background:idx===maxDayIdx&&day.val>0?"linear-gradient(to bottom,#FF8A1F,#E94A0E 55%,#5C1A00)":cs(day.val),cursor:"pointer",outline:(gran==="day"&&!f.Dia?tiCurKey%100===day.day:f.Dia===day.day)?"2.5px solid "+t.fa:"none",outlineOffset:2,display:"flex",alignItems:"center",justifyContent:"center",fontSize:9,fontWeight:700,color:day.val>(mx*0.1)?"#FFF":t.t3,boxShadow:(gran==="day"&&!f.Dia?tiCurKey%100===day.day:f.Dia===day.day)?"0 0 10px 3px "+t.fa+"70, inset 0 0 0 1px "+t.bd+"44":"inset 0 0 0 1px "+t.bd+"44",transition:"box-shadow 0.2s, outline 0.2s"}}onClick={()=>toggleDensityFilter({Dia:f.Dia===day.day?null:day.day})}onMouseEnter={e=>stp({x:e.clientX,y:e.clientY,d:day})}onMouseLeave={()=>stp(null)}>{day.day}</div>:<div key={col}style={{width:24,height:24}}/>;})}<div style={{width:20}}/><div style={{width:24,height:24,borderRadius:4,background:csT(rowTotals[row],mxRow),cursor:"pointer",outline:f.Wom===row+1?"2px solid "+t.fa:"none",outlineOffset:1}}onClick={()=>toggleDensityFilter({Wom:f.Wom===row+1?null:row+1})}onMouseEnter={e=>stp({x:e.clientX,y:e.clientY,d:{label:"Σ Sem. "+(row+1),val:rowTotals[row]}})}onMouseLeave={()=>stp(null)}/></div>)}<div style={{height:12}}/><div style={{display:"flex",gap:3,alignItems:"center"}}>{colTotals.map((v,i)=><div key={i}style={{width:24,height:24,borderRadius:4,background:csT(v,mxCol),cursor:"pointer",outline:f.Dow===i?"2px solid "+t.fa:"none",outlineOffset:1}}onClick={()=>toggleDensityFilter({Dow:f.Dow===i?null:i})}onMouseEnter={e=>stp({x:e.clientX,y:e.clientY,d:{label:"Σ "+["Lunes","Martes","Miérc.","Jueves","Viernes","Sábado","Domingo"][i],val:v}})}onMouseLeave={()=>stp(null)}/>)}<div style={{width:20}}/></div><div style={{display:"flex",alignItems:"center",gap:5,marginTop:8}}><span style={{fontSize:9,color:t.t3}}>-</span>{[.1,.3,.5,.7,.9].map(v=><div key={v}style={{width:11,height:11,borderRadius:3,background:cs(v*mx)}}/>)}<span style={{fontSize:9,color:t.t3}}>+</span></div></div><div style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}><div style={{fontSize:9,color:t.t3,fontWeight:600,textTransform:"uppercase",letterSpacing:0.8,marginBottom:6}}>Producto estrella del mes</div><div style={{width:72,height:72,borderRadius:12,overflow:"hidden",background:t.bd,marginBottom:6,border:"2px solid "+t.ac+"30"}}><div style={{width:"100%",height:"100%",display:"flex",alignItems:"center",justifyContent:"center",fontSize:24}}>📦</div></div><div style={{fontSize:11,fontWeight:700,color:t.tx,textAlign:"center",maxWidth:140,whiteSpace:"normal",wordBreak:"break-word",lineHeight:1.2}}>{top.n}</div><div style={{fontSize:16,fontWeight:800,color:t.ac,marginTop:2}}>{fmt(top.fp)}</div></div></div><div style={{marginTop:12,padding:"10px 12px",borderRadius:10,background:t.nb,border:"1px solid "+t.bd,fontSize:11,color:t.t2,lineHeight:1.7}}>Durante el mes de <b style={{color:t.tx}}>{nar.mn}</b> se generó <b style={{color:t.ac}}>{fmt(nar.tot)}</b>, la semana número <b style={{color:t.tx}}>{nar.bw.n}</b> fue la mejor obteniendo <b style={{color:t.ac}}>{fmt(nar.bw.fp)}</b> con un promedio diario de <b style={{color:t.tx}}>{fmt(nar.avg)}</b></div>{tp&&tp.d&&<Tp x={tp.x}y={tp.y}t={t}c={<><b>{tp.d.label||("Día "+tp.d.day)}</b><br/>{metricLabel||"FP"}:{fmt(tp.d.val)}</>}/>}</>}</div>;}
+
+    const CH_COLORS=["#6C2BD9","#F59E0B","#10B981","#EF4444","#3B82F6","#EC4899","#14B8A6","#F97316"];
+    function DonutMini({data,sz,t,lb,fk,f,sf,beforeSelect,isCurrency=true,metricLabel="FULLPRICE"}){const fmt=isCurrency===false?FN:F$;
+      const[tp,stp]=useState(null);const[h,sh]=useState(null);const tot=data.reduce((s,x)=>s+x.v,0);if(!tot)return<div style={{textAlign:"center",color:t.t3,padding:20}}>Sin datos</div>;const r=sz/2,ir=r*0.55,cx=r,cy=r;let cm=-PI/2;const sl=data.map((x,i)=>{const a=(x.v/tot)*PI*2;const s=cm;cm+=a;const e=cm;const la=a>PI?1:0;const oR=h===i?r+4:r;const iA=fk&&f[fk]===x.n;return{...x,i,iA,p:"M"+(cx+oR*Math.cos(s))+","+(cy+oR*Math.sin(s))+" A"+oR+","+oR+" 0 "+la+" 1 "+(cx+oR*Math.cos(e))+","+(cy+oR*Math.sin(e))+" L"+(cx+ir*Math.cos(e))+","+(cy+ir*Math.sin(e))+" A"+ir+","+ir+" 0 "+la+" 0 "+(cx+ir*Math.cos(s))+","+(cy+ir*Math.sin(s))+" Z"};});
+      return<div style={{display:"flex",flexDirection:"column",alignItems:"center",position:"relative"}}>
+        <svg width={sz+10} height={sz+10} viewBox={"-5 -5 "+(sz+10)+" "+(sz+10)}>{sl.map(s=><path key={s.i} d={s.p} fill={s.c} opacity={fk&&f[fk]?(s.iA?1:0.2):1} stroke={s.iA?t.tx:"none"} strokeWidth={s.iA?2:0} style={{cursor:"pointer"}} onClick={()=>{if(beforeSelect)beforeSelect();fk&&sf(p=>({...p,[fk]:p[fk]===s.n?null:s.n}));}} onMouseEnter={e=>{sh(s.i);stp({x:e.clientX,y:e.clientY,s});}} onMouseMove={e=>stp(p=>p?{...p,x:e.clientX,y:e.clientY}:null)} onMouseLeave={()=>{sh(null);stp(null);}}/>)}<text x={cx} y={cy-3} textAnchor="middle" fontSize={13} fontWeight={800} fill={t.tx}>{fmt(tot)}</text><text x={cx} y={cy+11} textAnchor="middle" fontSize={8} fill={t.t3}>{metricLabel}</text></svg>
+        <div style={{display:"flex",flexWrap:"wrap",gap:5,justifyContent:"center",marginTop:4,maxWidth:sz+40}}>{data.map((x,i)=><div key={i} style={{display:"flex",alignItems:"center",gap:3,fontSize:10,color:t.t2,cursor:fk?"pointer":"default",opacity:fk&&f[fk]?(f[fk]===x.n?1:0.35):1}} onClick={()=>{if(beforeSelect)beforeSelect();fk&&sf(p=>({...p,[fk]:p[fk]===x.n?null:x.n}));}}><div style={{width:7,height:7,borderRadius:2,background:x.c}}/>{x.n}</div>)}</div>
+        {tp&&<Tp x={tp.x} y={tp.y} t={t} c={<><b>{tp.s.n}</b><br/>{metricLabel}:{fmt(tp.s.v)}<br/>{((tp.s.v/tot)*100).toFixed(1)}%</>}/>}
+      </div>;
+    }
+
+    function Km({d,dDim,dAll,dCust,dGeo=[],dStatus=[],f,sf,t,isCurrency=true,metricLabel="FULLPRICE",kamMode=false,showGeo=false,noOl=false}){const fmt=isCurrency===false?FN:F$;const[tp,stp]=useState(null);const[vw,svw]=useState(kamMode?"kam":"client");const[showAll,setShowAll]=useState(false);const[hovKm,sHovKm]=useState(null);const[compact,setCompact]=useState(false);const kmUid=React.useId();const gKmD=`kmD-${kmUid}`,gKmH=`kmH-${kmUid}`;const frozenRef=useRef(null);
+      const freezeSelf=()=>{frozenRef.current={d:[...(d||[])],dDim:[...(dDim||[])],dAll:[...(dAll||[])],dCust:[...(dCust||[])],dGeo:[...(dGeo||[])],dStatus:[...(dStatus||[])]};};
+      const kmActive=f.Card!==null||f.KAM!==null||f.Canal!==null||f.ProdStatus!==null||f.Ciudad!==null;
+      const viewD=frozenRef.current?frozenRef.current.d:d;
+      const viewDDim=frozenRef.current?frozenRef.current.dDim:dDim;
+      const viewDAll=frozenRef.current?frozenRef.current.dAll:dAll;
+      const viewDCust=frozenRef.current?frozenRef.current.dCust:dCust;
+      const viewDGeo=frozenRef.current?frozenRef.current.dGeo:dGeo;
+      const viewDStatus=frozenRef.current?frozenRef.current.dStatus:dStatus;
+      const CHAN_PAL=["#FF8A1F","#E94A0E","#FBBF24","#F97316","#D97706","#FB923C","#C05621","#FCD34D"];
+      const STAT_PAL=["#FF8A1F","#FBBF24","#E94A0E","#F97316","#D97706","#FB923C","#C05621","#FCD34D"];
+      /* allKC: soporte dual — Set (datos crudos) o número (datos agregados) */
+      useEffect(()=>{if(!kmActive&&frozenRef.current)frozenRef.current=null;},[d,dCust,dDim,dAll,dGeo,dStatus]);
+      const allKC=useMemo(()=>{const m={};(viewDAll||viewD).forEach(r=>{const id=r.CardCode||r.Card;if(id){if(!(m[r.KAM] instanceof Set))m[r.KAM]=new Set();m[r.KAM].add(id);}else if(typeof r.clientes==="number"&&r.clientes>0){const cur=m[r.KAM];m[r.KAM]=Math.max(cur instanceof Set?cur.size:(typeof cur==="number"?cur:0),r.clientes);}});return m;},[viewDAll,viewD]);
+      /* ks: soporte dual - Set (datos crudos, usa Doc/CardCode) o acumulado (datos agregados, usa pedidos/clientes) */
+      const ks=useMemo(()=>{const m={};viewD.forEach(r=>{if(!m[r.KAM])m[r.KAM]={n:r.KAM,fp:0,pd:0,cSold:0,ds:null,cs:null,dc:{}};m[r.KAM].fp+=r.FP;if(r.Doc!==undefined&&r.Doc!==null){if(!m[r.KAM].ds)m[r.KAM].ds=new Set();m[r.KAM].ds.add(r.Doc);if(!m[r.KAM].cs)m[r.KAM].cs=new Set();m[r.KAM].cs.add(r.CardCode||r.Card);const dk=r.Ano+"-"+r.Mes+"-"+(r.Dia||1);if(!m[r.KAM].dc[dk])m[r.KAM].dc[dk]=new Set();m[r.KAM].dc[dk].add(r.CardCode||r.Card);}else{m[r.KAM].pd+=(r.pedidos||0);if(r.Card||r.CardCode){if(!m[r.KAM].cs)m[r.KAM].cs=new Set();m[r.KAM].cs.add(r.CardCode||r.Card);}else{m[r.KAM].cSold+=(r.clientes||0);}}});const sorted=Object.values(m).map(k=>{const pd=k.ds?k.ds.size:k.pd;const cSold=k.cs?k.cs.size:k.cSold;const aKC=allKC[k.n];const cTot=aKC instanceof Set?aKC.size:(typeof aKC==="number"?aKC:cSold);const dayArr=Object.values(k.dc);const avgDayC=dayArr.length?+(dayArr.reduce((s,s2)=>s+s2.size,0)/dayArr.length).toFixed(1):0;return{...k,pd,cSold,cTotal:cTot||cSold,cov:cTot?cSold/cTot:1,avgDayC,activeDays:dayArr.length};});const ksAll=sorted.sort((a,b)=>b.fp-a.fp);if(noOl&&ksAll.length>=4){const fps=ksAll.map(k=>k.fp).sort((a,b)=>a-b);const q1=fps[Math.floor(fps.length*0.25)]||0;const q3=fps[Math.floor(fps.length*0.75)]||0;const fence=q3+1.5*(q3-q1);return ksAll.filter(k=>k.fp<=fence).slice(0,3);}return ksAll.slice(0,3);},[viewD,allKC,noOl]);
+      const ch=useMemo(()=>{const src=viewDDim||viewD;const m={};src.forEach(r=>{const cn=r.Canal||"(En blanco)";if(!m[cn])m[cn]={n:cn,v:0};m[cn].v+=r.FP;});return Object.values(m).sort((a,b)=>b.v-a.v).map((c,i)=>({...c,c:CHAN_PAL[i%CHAN_PAL.length]}));},[viewDDim,viewD]);
+      const st=useMemo(()=>{const src=viewDStatus&&viewDStatus.length?viewDStatus:(viewDDim||viewD);const m={};src.forEach(r=>{const ps=r.ProdStatus||"(En blanco)";if(!m[ps])m[ps]={n:ps,v:0};m[ps].v+=r.FP;});return Object.values(m).sort((a,b)=>b.v-a.v).map((c,i)=>({...c,c:STAT_PAL[i%STAT_PAL.length]}));},[viewDStatus,viewDDim,viewD]);
+      const clients=useMemo(()=>{if(!viewDCust||!viewDCust.length)return[];const m={};viewDCust.forEach(r=>{const k=r.CardCode||r.Card;if(!k)return;if(!m[k])m[k]={k,n:r.CardFName||r.Card||"—",card:r.Card,fp:0,pd:0};m[k].fp+=r.FP;m[k].pd+=(r.pedidos||0);});return Object.values(m).sort((a,b)=>b.fp-a.fp);},[viewDCust]);
+      const allKs=useMemo(()=>{const fp={};viewD.forEach(r=>{if(!fp[r.KAM])fp[r.KAM]=0;fp[r.KAM]+=r.FP;});let arr=Object.entries(fp).map(([n,v])=>({n,fp:v,cli:allKC[n] instanceof Set?allKC[n].size:(typeof allKC[n]==="number"?allKC[n]:0)})).sort((a,b)=>b.fp-a.fp);if(noOl&&arr.length>=4){const fps=arr.map(k=>k.fp).sort((a,b)=>a-b);const q1=fps[Math.floor(fps.length*0.25)]||0;const q3=fps[Math.floor(fps.length*0.75)]||0;arr=arr.filter(k=>k.fp<=q3+1.5*(q3-q1));}return arr;},[viewD,allKC,noOl]);
+      const tabs=kamMode?[{id:"kam",label:"KAM"},{id:showGeo?"geo":"chan",label:showGeo?"Geografía":"Canales"},{id:"status",label:"Estatus Producto"}]:[{id:"client",label:"Clientes"},{id:showGeo?"geo":"chan",label:showGeo?"Geografía":"Canales"},{id:"status",label:"Estatus Producto"}];
+      const hdr=<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12,flexWrap:"nowrap",gap:8}}><div style={{fontSize:16,fontWeight:700,color:t.tx,minWidth:0,flex:1}}>Unidades de Venta</div><div style={{display:"flex",gap:6,alignItems:"center",flexShrink:0}}><div style={{display:"flex",gap:0,borderRadius:8,overflow:"hidden",border:"1px solid "+t.bd}}>{tabs.map(tb=><button type="button" key={tb.id} onClick={()=>svw(tb.id)} style={{padding:"5px 10px",fontSize:10,fontWeight:vw===tb.id?700:500,background:vw===tb.id?t.ac:"transparent",color:vw===tb.id?"#FFF":t.t2,border:"none",cursor:"pointer",fontFamily:"'Montserrat',sans-serif",transition:"all 0.2s"}}>{tb.label}</button>)}</div><DlBtn getData={()=>{if(vw==="client")return clients.map(c=>({Cliente:c.n,Card:c.card,FP:c.fp,Pedidos:c.pd}));if(vw==="kam")return allKs.map(k=>({KAM:k.n,FP:k.fp,Clientes:k.cli}));if(vw==="chan")return ch.map(c=>({Canal:c.n,[metricLabel]:c.v}));if(vw==="geo"){const norm=s=>(s||"").toLowerCase().trim().normalize("NFD").replace(/[̀-ͯ]/g,"");const gm={};(viewDGeo||[]).forEach(r=>{const ck=norm(r.Ciudad);if(!ck||!GEO_CITIES_LL[ck])return;if(!gm[ck])gm[ck]={Ciudad:r.Ciudad,[metricLabel]:0,_s:new Set()};gm[ck][metricLabel]+=r.FP||0;if(r.Card)gm[ck]._s.add(r.Card);});return Object.values(gm).sort((a,b)=>b[metricLabel]-a[metricLabel]).map(c=>({Ciudad:c.Ciudad,[metricLabel]:c[metricLabel],Clientes:c._s.size}));}return st.map(s=>({Status:s.n,FP:s.v}));}} name="unidades-venta" t={t}/></div></div>;
+
+      if(vw==="client"){
+        if(!clients.length)return<div>{hdr}<div style={{color:t.t3,padding:40,textAlign:"center"}}>Sin datos</div></div>;
+        const visClients=clients.slice(0,compact?clients.length:3);
+        const maxFP=clients[0]?.fp||1;
+        const tot=clients.reduce((s,c)=>s+c.fp,0)||1;
+        const tn=n=>n&&n.length>21?n.slice(0,20)+"…":n;
+        const rowH=compact?24:42,padL=150,padR=70,padT=6,W=540;
+        const H=visClients.length*rowH+padT*2;
+        const iW=W-padL-padR;
+        return<div style={{position:"relative"}}>{hdr}
+          <svg width="100%"viewBox={`0 0 ${W} ${H}`}>
+            <defs><linearGradient id={gKmD} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#3d3d3d"/><stop offset="100%" stopColor="#1c1c1c"/></linearGradient><linearGradient id={gKmH} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#FF8A1F"/><stop offset="55%" stopColor="#E94A0E"/><stop offset="100%" stopColor="#5C1A00"/></linearGradient></defs>
+            {visClients.map((c,i)=>{
+              const isSel=f.Card===c.card;
+              const hasSel=f.Card!==null;
+              const isHot=hasSel?isSel:(hovKm!==null?hovKm===i:i===0);
+              const op=hasSel&&!isSel?0.3:1;
+              const bW=Math.max((c.fp/maxFP)*iW,2);
+              const y=padT+i*rowH;
+              const cy=y+rowH/2+1;
+              const rxv=Math.min(4,(rowH*0.6)/2,bW/2);
+              return<g key={i}opacity={op}style={{cursor:"pointer"}}onClick={()=>{if(f.Card!==c.card)freezeSelf();sf(p=>({...p,Card:p.Card===c.card?null:c.card}));}}onMouseEnter={e=>{sHovKm(i);stp({x:e.clientX,y:e.clientY,c});}}onMouseLeave={()=>{sHovKm(null);stp(null);}}>
+                <text x={padL-8}y={cy}textAnchor="end"fontSize={11}fontWeight={isSel?700:400}fill={isSel?t.ac:t.t2}>{tn(c.n)}</text>
+                <rect x={padL}y={y+rowH*0.2}width={bW}height={rowH*0.6}rx={rxv}fill={isHot?`url(#${gKmH})`:`url(#${gKmD})`}/>
+                <text x={W-6}y={cy-1}textAnchor="end"fontSize={10}fontWeight={isSel?700:400}fill={isSel?t.ac:t.t3}>{fmt(c.fp)}</text>
+                <text x={W-6}y={cy+10}textAnchor="end"fontSize={8}fill={t.t3}>{((c.fp/tot)*100).toFixed(1)}%</text>
+              </g>;
+            })}
+          </svg>
+          <div style={{marginTop:6,fontSize:10,color:t.t3,textAlign:"right"}}>{clients.length} clientes · Total: {fmt(tot)}</div>
+          {clients.length>3&&<div style={{textAlign:"center",marginTop:6}}><button onClick={()=>setCompact(p=>!p)} style={{background:"transparent",border:"1px solid "+t.bd,color:t.t2,borderRadius:6,padding:"4px 14px",fontSize:10,cursor:"pointer",fontFamily:"'Montserrat',sans-serif"}}>{compact?"▲ Mostrar menos":"▼ Mostrar más"}</button></div>}
+          {tp&&tp.c&&<Tp x={tp.x}y={tp.y}t={t}c={<><b>{tp.c.n}</b><br/>{metricLabel}: {fmt(tp.c.fp)}<br/>Ped: {tp.c.pd}</>}/>}
+        </div>;
+      }
+
+      if(vw==="kam"){
+        if(!allKs.length)return<div>{hdr}<div style={{color:t.t3,padding:40,textAlign:"center"}}>Sin datos</div></div>;
+        const visKs=allKs.slice(0,compact?allKs.length:3);
+        const maxFP=allKs[0]?.fp||1;
+        const tot=allKs.reduce((s,k)=>s+k.fp,0)||1;
+        const tn=n=>n&&n.length>21?n.slice(0,20)+"…":n;
+        const rowH=compact?24:42,padL=150,padR=70,padT=6,W=540;
+        const H=visKs.length*rowH+padT*2;
+        const iW=W-padL-padR;
+        const totalUniqCli=(()=>{const s=new Set();Object.values(allKC).forEach(v=>{if(v instanceof Set)v.forEach(c=>s.add(c));});return s.size||allKs.reduce((a,k)=>a+k.cli,0);})();
+        return<div style={{position:"relative"}}>{hdr}
+          <svg width="100%"viewBox={`0 0 ${W} ${H}`}>
+            <defs><linearGradient id={gKmD} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#3d3d3d"/><stop offset="100%" stopColor="#1c1c1c"/></linearGradient><linearGradient id={gKmH} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#FF8A1F"/><stop offset="55%" stopColor="#E94A0E"/><stop offset="100%" stopColor="#5C1A00"/></linearGradient></defs>
+            {visKs.map((k,i)=>{
+              const isSel=f.KAM===k.n;
+              const hasSel=f.KAM!==null;
+              const isHot=hasSel?isSel:(hovKm!==null?hovKm===i:i===0);
+              const op=hasSel&&!isSel?0.3:1;
+              const bW=Math.max((k.fp/maxFP)*iW,2);
+              const y=padT+i*rowH;
+              const cy=y+rowH/2+1;
+              const rxv=Math.min(4,(rowH*0.6)/2,bW/2);
+              return<g key={i}opacity={op}style={{cursor:"pointer"}}onClick={()=>{if(f.KAM!==k.n)freezeSelf();sf(p=>({...p,KAM:p.KAM===k.n?null:k.n}));}}onMouseEnter={e=>{sHovKm(i);stp({x:e.clientX,y:e.clientY,k});}}onMouseLeave={()=>{sHovKm(null);stp(null);}}>
+                <text x={padL-8}y={cy}textAnchor="end"fontSize={11}fontWeight={isSel?700:400}fill={isSel?t.ac:t.t2}>{tn(k.n||"Sin KAM")}</text>
+                <rect x={padL}y={y+rowH*0.2}width={bW}height={rowH*0.6}rx={rxv}fill={isHot?`url(#${gKmH})`:`url(#${gKmD})`}/>
+                <text x={W-6}y={cy-1}textAnchor="end"fontSize={10}fontWeight={isSel?700:400}fill={isSel?t.ac:t.t3}>{fmt(k.fp)}</text>
+                <text x={W-6}y={cy+10}textAnchor="end"fontSize={8}fill={t.t3}>{FN(k.cli)} cli</text>
+              </g>;
+            })}
+          </svg>
+          <div style={{marginTop:6,fontSize:10,color:t.t3,textAlign:"right"}}>{FN(totalUniqCli)} clientes · Total: {fmt(tot)}</div>
+          {allKs.length>3&&<div style={{textAlign:"center",marginTop:6}}><button onClick={()=>setCompact(p=>!p)} style={{background:"transparent",border:"1px solid "+t.bd,color:t.t2,borderRadius:6,padding:"4px 14px",fontSize:10,cursor:"pointer",fontFamily:"'Montserrat',sans-serif"}}>{compact?"▲ Mostrar menos":"▼ Mostrar más"}</button></div>}
+          {tp&&tp.k&&<Tp x={tp.x}y={tp.y}t={t}c={<><b>{tp.k.n||"Sin KAM"}</b><br/>{metricLabel}: {fmt(tp.k.fp)}<br/>Clientes: {FN(tp.k.cli)}<br/>{(tp.k.fp/tot*100).toFixed(1)}% del total</>}/>}
+        </div>;
+      }
+
+      if(vw==="chan"){
+        return<div>{hdr}<div style={{display:"flex",justifyContent:"center",paddingTop:10}}><DonutMini data={ch} sz={190} t={t} lb="Canal" fk="Canal" f={f} sf={sf} beforeSelect={freezeSelf} isCurrency={isCurrency} metricLabel={metricLabel}/></div></div>;
+      }
+
+      if(vw==="geo"){
+        const norm=s=>(s||"").toLowerCase().trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+        const cityMap={};
+        viewDGeo.forEach(r=>{const ck=norm(r.Ciudad);if(!ck||!GEO_CITIES_LL[ck])return;if(!cityMap[ck])cityMap[ck]={n:r.Ciudad,fp:0,clients:[],ll:GEO_CITIES_LL[ck]};cityMap[ck].fp+=r.FP||0;if(r.Card&&!cityMap[ck].clients.includes(r.Card))cityMap[ck].clients.push(r.Card);});
+        const cities=Object.values(cityMap).sort((a,b)=>b.fp-a.fp);
+        const maxFP=cities[0]?.fp||1;
+        if(!cities.length)return<div>{hdr}<div style={{color:t.t3,padding:40,textAlign:"center",fontSize:12}}>Sin datos geográficos</div></div>;
+        return<div style={{position:"relative"}}>{hdr}
+          <svg viewBox="0 0 540 270" style={{width:"100%",height:"auto",borderRadius:8,background:t.nb}}>
+            <path d={GEO_MEX_PATH} fill={t.bd} stroke={t.t3} strokeWidth="0.8"/>
+            <path d={GEO_BAJA_PATH} fill={t.bd} stroke={t.t3} strokeWidth="0.8"/>
+            {cities.map((c,i)=>{const cx=15+(c.ll[0]+118.5)/32*510;const cy=15+(32.8-c.ll[1])/18.3*240;const baseR=4+Math.sqrt(c.fp/maxFP)*16;const isSel=f.Ciudad===c.n;const hasSel=f.Ciudad!==null;const r=isSel?baseR+3:baseR;const op=hasSel?(isSel?1:0.22):0.8;return<circle key={i} cx={cx} cy={cy} r={r} fill={isSel?t.fa:t.ac+"CC"} stroke={isSel?t.fa:t.ac} strokeWidth={isSel?2.5:0.8} opacity={op} style={{cursor:"pointer",transition:"all 0.2s",filter:isSel?"drop-shadow(0 0 7px "+t.fa+")":"none"}} onClick={()=>{if(f.Ciudad!==c.n)freezeSelf();sf(p=>({...p,Ciudad:p.Ciudad===c.n?null:c.n}));}} onMouseEnter={e=>stp({x:e.clientX,y:e.clientY,city:c})} onMouseLeave={()=>stp(null)}/>;})}</svg>
+          <div style={{marginTop:8,display:"flex",flexWrap:"wrap",gap:6}}>
+            {cities.slice(0,8).map((c,i)=>{const isSel=f.Ciudad===c.n;const hasSel=f.Ciudad!==null;return<div key={i} style={{display:"flex",alignItems:"center",gap:4,fontSize:10,color:t.t2,minWidth:160,overflow:"hidden",cursor:"pointer",opacity:hasSel&&!isSel?0.3:1,transition:"opacity 0.2s"}} onClick={()=>{if(f.Ciudad!==c.n)freezeSelf();sf(p=>({...p,Ciudad:p.Ciudad===c.n?null:c.n}));}}>
+              <div style={{width:7,height:7,borderRadius:"50%",background:isSel?t.fa:t.ac,flexShrink:0,opacity:isSel?1:cities.length>1?(0.35+0.65*(cities.length-1-i)/(cities.length-1)):1}}/>
+              <span style={{fontWeight:600,color:isSel?t.fa:t.tx,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{c.n}</span>
+              <span style={{color:t.t3,flexShrink:0}}> · {c.clients.length} cl · {fmt(c.fp)}</span>
+            </div>;})}
+          </div>
+          {tp&&tp.city&&<Tp x={tp.x} y={tp.y} t={t} c={<><b>{tp.city.n}</b><br/>{metricLabel}: {fmt(tp.city.fp)}<br/>Clientes: {tp.city.clients.length}{tp.city.clients.slice(0,4).map((cl,j)=><span key={j}><br/>· {cl}</span>)}{tp.city.clients.length>4&&<span><br/>+{tp.city.clients.length-4} más</span>}</>}/>}
+        </div>;
+      }
+
+      if(vw==="status"){
+        return<div>{hdr}<div style={{display:"flex",justifyContent:"center",paddingTop:10}}><DonutMini data={st} sz={190} t={t} lb="Estatus" fk="ProdStatus" f={f} sf={sf} beforeSelect={freezeSelf} isCurrency={isCurrency} metricLabel={metricLabel}/></div></div>;
+      }
+      return null;
+    }

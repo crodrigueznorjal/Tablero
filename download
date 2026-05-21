@@ -1,0 +1,24 @@
+﻿# Dashboard GN — Variables de entorno
+# Copiar este archivo como .env para desarrollo local
+# NUNCA commitear el archivo .env
+
+HANA_HOST=192.168.1.201
+HANA_PORT=30015
+HANA_USER=B1ADMIN
+HANA_PASSWORD=
+
+MYSQL_HOST=192.168.1.199
+MYSQL_PORT=3306
+MYSQL_USER=norjal101
+MYSQL_PASSWORD=
+MYSQL_DATABASE=bd_Administracion
+
+# URL exacta del frontend en Netlify (sin barra final). Nunca
+usar * aquí.
+ALLOWED_ORIGINS=https://tu-app.netlify.app
+
+# Generá con: python -c "import secrets;
+print(secrets.token_hex(32))"
+SESSION_SECRET=
+
+# TAILSCALE_AUTHKEY=tskey-auth-xxxxxxxxxxxx

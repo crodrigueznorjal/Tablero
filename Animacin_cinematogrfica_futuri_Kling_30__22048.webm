@@ -1,0 +1,297 @@
+#Librerías
+import os
+from urllib.parse import quote_plus
+import pandas as pd
+import numpy as np
+from hdbcli import dbapi
+from ollama import chat
+from sqlalchemy import create_engine
+
+def _build_hana_url() -> str:
+    host = os.environ.get("HANA_HOST")
+    port = os.environ.get("HANA_PORT")
+    user = os.environ.get("HANA_USER") or ""
+    pwd  = os.environ.get("HANA_PASSWORD") or ""
+    missing = [k for k, v in {"HANA_HOST": host, "HANA_PORT": port}.items() if not v]
+    if missing:
+        raise RuntimeError(f"Variables de entorno HANA requeridas no configuradas: {', '.join(missing)}")
+    return f"hana+hdbcli://{quote_plus(user)}:{quote_plus(pwd)}@{host}:{port}"
+
+#queries
+# Refactorizado: subqueries correlacionadas reemplazadas por LEFT JOINs.
+# Cada columna de dimensión que antes ejecutaba N subqueries ahora es un JOIN
+# resuelto una sola vez por HANA usando hash joins.
+#
+# Regla UFD1: (TableID, FieldID, FldValue) es único en la tabla — sin riesgo de duplicados.
+# DI = OITM resuelto con IFNULL(U_Codigo_Nuevo_SAP, ItemCode) desde SBO_NORJAL.
+# CL, VND, GRP, F9..F15 siempre vienen de SBO_NORJAL (master data centralizado).
+# SER y ENT vienen del schema transaccional de cada empresa.
+querySellIN = """
+-- Solo columnas transaccionales. ItemName/Marca/KAM/etc. se enriquecen
+-- en Python desde dim_products y dim_customers (ya en caché local).
+-- Eliminados: DI, SER, CL, VND, GRP, F9-F15 (11 JOINs por empresa → ~55 total).
+
+-- ── NORJAL ──────────────────────────────────────────────────────────────────
+SELECT
+    IFNULL(T2."U_Codigo_Nuevo_SAP", T2."ItemCode") AS "ItemCode",
+    T0."CardCode",
+    T0."DocNum",
+    T0."DocDate",
+    T1."Quantity"   AS "canidad",
+    CASE WHEN T0."DocCur"='USD'
+         THEN (T0."U_CETCUSD" * T1."PriceBefDi") * T1."Quantity"
+         ELSE T1."PriceBefDi" * T1."Quantity" END   AS "FullPrice",
+    ENT."CityS"     AS "Cuidad"
+FROM       "SBO_NORJAL"."OINV"  T0
+INNER JOIN "SBO_NORJAL"."INV1"  T1  ON T1."DocEntry" = T0."DocEntry"
+INNER JOIN "SBO_NORJAL"."OITM"  T2  ON T2."ItemCode" = T1."ItemCode"
+INNER JOIN "SBO_NORJAL"."OCRD"  T3  ON T0."CardCode" = T3."CardCode"
+LEFT  JOIN "SBO_NORJAL"."INV12" ENT ON ENT."DocEntry"= T0."DocEntry"
+WHERE (T0."CANCELED" = 'N' OR T0."U_refactura" = '1')
+  AND T3."U_Naturaleza" = '2'
+  AND T1."WhsCode" <> 'MNR'
+  AND T0."Series" <> (SELECT N0."Series" FROM "SBO_NORJAL"."NNM1" N0 WHERE N0."SeriesName" = 'RF' AND N0."ObjectCode" = 13)
+  AND T1."DiscPrcnt" < 99
+  AND T0."U_Tableros" <> '2'
+
+UNION ALL
+
+-- ── GALLETERA ────────────────────────────────────────────────────────────────
+SELECT
+    IFNULL(T2."U_Codigo_Nuevo_SAP", T2."ItemCode"),
+    T0."CardCode",
+    T0."DocNum",
+    T0."DocDate",
+    T1."Quantity",
+    T1."PriceBefDi" * T1."Quantity",
+    ENT."CityS"
+FROM       "SBO_GALLETERA"."OINV"  T0
+INNER JOIN "SBO_GALLETERA"."INV1"  T1  ON T1."DocEntry" = T0."DocEntry"
+INNER JOIN "SBO_GALLETERA"."OITM"  T2  ON T2."ItemCode" = T1."ItemCode"
+INNER JOIN "SBO_GALLETERA"."OCRD"  T3  ON T0."CardCode" = T3."CardCode"
+LEFT  JOIN "SBO_GALLETERA"."INV12" ENT ON ENT."DocEntry"= T0."DocEntry"
+WHERE T0."CANCELED" = 'N'
+  AND T3."U_Naturaleza" = '2'
+  AND T1."WhsCode" <> 'MNR'
+  AND T0."Series" <> (SELECT N0."Series" FROM "SBO_GALLETERA"."NNM1" N0 WHERE N0."SeriesName" = 'RF' AND N0."ObjectCode" = 13)
+  AND T0."U_Tableros" <> '2'
+
+UNION ALL
+
+-- ── LESTER ───────────────────────────────────────────────────────────────────
+SELECT
+    IFNULL(T2."U_Codigo_Nuevo_SAP", T2."ItemCode"),
+    T0."CardCode",
+    T0."DocNum",
+    T0."DocDate",
+    T1."Quantity",
+    T1."PriceBefDi" * T1."Quantity",
+    ENT."CityS"
+FROM       "SBO_LESTER"."OINV"  T0
+INNER JOIN "SBO_LESTER"."INV1"  T1  ON T1."DocEntry" = T0."DocEntry"
+INNER JOIN "SBO_LESTER"."OITM"  T2  ON T2."ItemCode" = T1."ItemCode"
+INNER JOIN "SBO_LESTER"."OCRD"  T3  ON T0."CardCode" = T3."CardCode"
+LEFT  JOIN "SBO_LESTER"."INV12" ENT ON ENT."DocEntry"= T0."DocEntry"
+WHERE (T0."CANCELED" = 'N' OR T0."U_refactura" = '1')
+  AND T3."U_Naturaleza" = '2'
+  AND T1."WhsCode" <> 'MNR'
+  AND T0."Series" <> (SELECT N0."Series" FROM "SBO_LESTER"."NNM1" N0 WHERE N0."SeriesName" = 'RF' AND N0."ObjectCode" = 13)
+  AND T0."U_Tableros" <> '2'
+
+UNION ALL
+
+-- ── MEXICO ───────────────────────────────────────────────────────────────────
+SELECT
+    IFNULL(T2."U_Codigo_Nuevo_SAP", T2."ItemCode"),
+    T0."CardCode",
+    T0."DocNum",
+    T0."DocDate",
+    T1."Quantity",
+    T1."PriceBefDi" * T1."Quantity",
+    ENT."CityS"
+FROM       "SBO_MEXICOPRODUCTSTNR"."OINV"  T0
+INNER JOIN "SBO_MEXICOPRODUCTSTNR"."INV1"  T1  ON T1."DocEntry" = T0."DocEntry"
+INNER JOIN "SBO_MEXICOPRODUCTSTNR"."OITM"  T2  ON T2."ItemCode" = T1."ItemCode"
+INNER JOIN "SBO_MEXICOPRODUCTSTNR"."OCRD"  T3  ON T0."CardCode" = T3."CardCode"
+LEFT  JOIN "SBO_MEXICOPRODUCTSTNR"."INV12" ENT ON ENT."DocEntry"= T0."DocEntry"
+WHERE T0."CANCELED" = 'N'
+  AND T1."WhsCode" <> 'MNR'
+  AND T0."Series" <> (SELECT N0."Series" FROM "SBO_MEXICOPRODUCTSTNR"."NNM1" N0 WHERE N0."SeriesName" = 'RF' AND N0."ObjectCode" = 13)
+  AND T0."U_Tableros" <> '2'
+
+UNION ALL
+
+-- ── SOLUCIONES ───────────────────────────────────────────────────────────────
+SELECT
+    IFNULL(T2."U_Codigo_Nuevo_SAP", T2."ItemCode"),
+    T0."CardCode",
+    T0."DocNum",
+    T0."DocDate",
+    T1."Quantity",
+    T1."PriceBefDi" * T1."Quantity",
+    ENT."CityS"
+FROM       "SBO_SOLINTEGRALES"."OINV"  T0
+INNER JOIN "SBO_SOLINTEGRALES"."INV1"  T1  ON T1."DocEntry" = T0."DocEntry"
+INNER JOIN "SBO_SOLINTEGRALES"."OITM"  T2  ON T2."ItemCode" = T1."ItemCode"
+INNER JOIN "SBO_SOLINTEGRALES"."OCRD"  T3  ON T0."CardCode" = T3."CardCode"
+LEFT  JOIN "SBO_SOLINTEGRALES"."INV12" ENT ON ENT."DocEntry"= T0."DocEntry"
+WHERE T0."CANCELED" = 'N'
+  AND T1."WhsCode" <> 'MNR'
+  AND T0."Series" <> (SELECT N0."Series" FROM "SBO_SOLINTEGRALES"."NNM1" N0 WHERE N0."SeriesName" = 'RF' AND N0."ObjectCode" = 13)
+  AND T0."U_Tableros" <> '2'
+"""
+
+# 🧠 tu query (tal cual)
+queryDim_Products = """
+Select
+"ItemCode",
+"ItemName",
+"FrgnName",
+(SELECT "Descr" from "SBO_NORJAL"."UFD1" where "FieldID" = '9' and "TableID" = 'OITM' and "FldValue" = (SELECT N0."U_Clasificacion" FROM "SBO_NORJAL"."OITM" N0 WHERE N0."ItemCode" = IFNULL(T0."U_Codigo_Nuevo_SAP",T0."ItemCode"))) AS "U_Clasificacion",
+(SELECT "Descr" from "SBO_NORJAL"."UFD1" where "FieldID" = '10' and "TableID" = 'OITM' and "FldValue" = (SELECT N0."U_Marca" FROM "SBO_NORJAL"."OITM" N0 WHERE N0."ItemCode" = IFNULL(T0."U_Codigo_Nuevo_SAP",T0."ItemCode"))) AS "U_Marca",
+(SELECT "Descr" from "SBO_NORJAL"."UFD1" where "FieldID" = '11' and "TableID" = 'OITM' and "FldValue" = (SELECT N0."U_Submarca" FROM "SBO_NORJAL"."OITM" N0 WHERE N0."ItemCode" = IFNULL(T0."U_Codigo_Nuevo_SAP",T0."ItemCode"))) AS "U_Submarca",
+(SELECT "Descr" from "SBO_NORJAL"."UFD1" where "FieldID" = '12' and "TableID" = 'OITM' and "FldValue" = (SELECT N0."U_Categoria" FROM "SBO_NORJAL"."OITM" N0 WHERE N0."ItemCode" = IFNULL(T0."U_Codigo_Nuevo_SAP",T0."ItemCode"))) AS "U_Categoria",
+(SELECT "Descr" from "SBO_NORJAL"."UFD1" where "FieldID" = '13' and "TableID" = 'OITM' and "FldValue" =(SELECT N0."U_Subcategoria" FROM "SBO_NORJAL"."OITM" N0 WHERE N0."ItemCode" = IFNULL(T0."U_Codigo_Nuevo_SAP",T0."ItemCode"))) AS "U_Subcategoria",
+(SELECT N1."ItmsGrpNam" FROM "SBO_NORJAL"."OITM" N0 INNER JOIN "SBO_NORJAL"."OITB" N1 ON N0."ItmsGrpCod" = N1."ItmsGrpCod" WHERE N0."ItemCode" = IFNULL(T0."U_Codigo_Nuevo_SAP",T0."ItemCode")) AS "Grupo",
+(SELECT "Descr" from "SBO_NORJAL"."UFD1" where "FieldID" = '15' and "TableID" = 'OITM' and "FldValue" = (SELECT N0."U_Canal_Venta" FROM "SBO_NORJAL"."OITM" N0 WHERE N0."ItemCode" = IFNULL(T0."U_Codigo_Nuevo_SAP",T0."ItemCode"))) AS "U_Canal_Venta",
+(SELECT "Descr" from "SBO_NORJAL"."UFD1" where "FieldID" = '23' and "TableID" = 'OITM' and "FldValue" = (SELECT N0."U_Status" FROM "SBO_NORJAL"."OITM" N0 WHERE N0."ItemCode" = IFNULL(T0."U_Codigo_Nuevo_SAP",T0."ItemCode"))) AS "U_Status",
+"U_Piezas_Caja" AS "Num Piezas"
+from "SBO_NORJAL"."OITM" T0
+Where "ItemCode" not like '00%'
+and "ItemCode" not like 'SRV%'
+and "ItemCode" not like 'AF%'
+and "ItemCode" not like 'GL%'
+and "ItemCode" not like 'SE%'
+"""
+
+# 🧠 tu query (tal cual)
+queryDim_Customers = """
+select
+T0."CardCode",
+T0."CardName",
+T0."CardFName",
+(Select "SlpName" from "SBO_NORJAL"."OSLP" where "SlpCode" = T0."SlpCode" ) As "KAM",
+(select "Descr" from "SBO_NORJAL"."UFD1" where "TableID" = 'OCRD' and "FieldID" = 15 and "FldValue" = T0."U_Canal") As "Canal de Venta",
+(select "Descr" from "SBO_NORJAL"."UFD1" where "TableID" = 'OCRD' and "FieldID" = 16 and "FldValue" = T0."U_Negocio") As "Negocio",
+(select "Descr" from "SBO_NORJAL"."UFD1" where "TableID" = 'OCRD' and "FieldID" = 17 and "FldValue" = T0."U_TipoVenta") As "Tipo de Venta",
+(select "Descr" from "SBO_NORJAL"."UFD1" where "TableID" = 'OCRD' and "FieldID" = 18 and "FldValue" = T0."U_Giro") As "Giro"
+from  "SBO_NORJAL"."OCRD" T0 where "CardType" = 'C' and  "U_Naturaleza" = 2
+"""
+
+
+def limpiar_y_evaluar(df, threshold_alerta=0):
+    df = df.copy()
+
+    print("🔍 ===== ANÁLISIS DE NULLS =====\n")
+
+    # =========================
+    # 🔹 CATEGÓRICAS
+    # =========================
+    cat_cols = df.select_dtypes(include=["object", "category"]).columns
+
+    print("📌 CATEGÓRICAS:")
+    for col in cat_cols:
+        nulls = df[col].isnull().sum()
+        if nulls > 0:
+            print(f"🛠 {col}: {nulls} nulls → 'Sin informacion'")
+            df[col] = df[col].fillna("Sin informacion")
+
+    print("\n✅ Categóricas limpias\n")
+
+    # =========================
+    # 🔹 NUMÉRICAS
+    # =========================
+    num_cols = df.select_dtypes(include=["number"]).columns
+
+    print("📌 NUMÉRICAS:")
+
+    resumen_num = []
+
+    for col in num_cols:
+        nulls = df[col].isnull().sum()
+        if nulls > 0:
+            porcentaje = (nulls / len(df)) * 100
+            resumen_num.append((col, nulls, porcentaje))
+            print(f"⚠ {col}: {nulls} nulls ({porcentaje:.2f}%)")
+
+    # =========================
+    # 🔥 ALERTA GLOBAL
+    # =========================
+    if len(resumen_num) == 0:
+        print("\n✅ No hay nulls en variables numéricas")
+    else:
+        print("\n🚨 Hay nulls en variables numéricas")
+
+        # columnas críticas
+        criticas = [col for col, n, p in resumen_num if p > threshold_alerta]
+
+        if criticas:
+            print(f"🔥 Columnas críticas (> {threshold_alerta}% nulls):")
+            for col in criticas:
+                print(f"   - {col}")
+
+    return df
+
+def cargar_datos():
+    """Carga y procesa los datos de SAP HANA.
+    Retorna (Sell_IN, Dim_Products, Dim_Customers) ya limpios y con columnas de fecha."""
+    import time
+    from datetime import datetime
+    def ts(): return datetime.now().strftime("%H:%M:%S")
+
+    print(f"[{ts()}] DEBUG: creando engine HANA...")
+    local_engine = create_engine(_build_hana_url())
+    try:
+        t0 = time.time()
+        print(f"[{ts()}] DEBUG: ejecutando querySellIN...")
+        Sell_IN = pd.read_sql(querySellIN, local_engine)
+        print(f"[{ts()}] DEBUG: querySellIN OK — {len(Sell_IN):,} filas en {time.time()-t0:.1f}s")
+
+        t0 = time.time()
+        print(f"[{ts()}] DEBUG: ejecutando queryDim_Products...")
+        Dim_Products = pd.read_sql(queryDim_Products, local_engine)
+        print(f"[{ts()}] DEBUG: queryDim_Products OK — {len(Dim_Products):,} filas en {time.time()-t0:.1f}s")
+
+        t0 = time.time()
+        print(f"[{ts()}] DEBUG: ejecutando queryDim_Customers...")
+        Dim_Customers = pd.read_sql(queryDim_Customers, local_engine)
+        print(f"[{ts()}] DEBUG: queryDim_Customers OK — {len(Dim_Customers):,} filas en {time.time()-t0:.1f}s")
+    finally:
+        local_engine.dispose()
+        print(f"[{ts()}] DEBUG: engine disposed")
+
+    t0 = time.time()
+    print(f"[{ts()}] DEBUG: limpiar_y_evaluar Sell_IN...")
+    Sell_IN       = limpiar_y_evaluar(Sell_IN)
+    print(f"[{ts()}] DEBUG: limpiar SI OK en {time.time()-t0:.1f}s")
+
+    Dim_Products  = limpiar_y_evaluar(Dim_Products)
+    Dim_Customers = limpiar_y_evaluar(Dim_Customers)
+
+    t0 = time.time()
+    print(f"[{ts()}] DEBUG: calculando columnas de fecha...")
+    Sell_IN['DocDate']     = pd.to_datetime(Sell_IN['DocDate'])
+    Sell_IN['dia']         = Sell_IN['DocDate'].dt.day
+    # Semana estilo Power BI WEEKNUM(date, 2) — lunes como inicio, semana 1 siempre contiene el 1-ene
+    # Nunca cruza límites de año: sem 1..53 siempre pertenece al mismo año calendario que la fecha
+    _jan1     = pd.to_datetime(dict(year=Sell_IN['DocDate'].dt.year, month=1, day=1))
+    _jan1_dow = _jan1.dt.weekday          # 0=lunes … 6=domingo
+    _doy      = Sell_IN['DocDate'].dt.dayofyear  # 1-indexed
+    Sell_IN['semana']      = ((_doy - 1 + _jan1_dow) // 7 + 1).astype(int)
+    Sell_IN['mes_num']     = Sell_IN['DocDate'].dt.month
+    Sell_IN['mes_nombre']  = Sell_IN['DocDate'].dt.month_name()
+    Sell_IN['anio']        = Sell_IN['DocDate'].dt.year
+
+    ciudad_col = 'cuidad' if 'cuidad' in Sell_IN.columns else 'Cuidad'
+    if ciudad_col in Sell_IN.columns:
+        Sell_IN[ciudad_col] = Sell_IN[ciudad_col].replace(
+            'edo de mexico', 'Ciudad de Mexico'
+        )
+        Sell_IN[ciudad_col] = Sell_IN[ciudad_col].str.title()
+
+    print(f"[{ts()}] DEBUG: columnas de fecha OK en {time.time()-t0:.1f}s")
+    return Sell_IN, Dim_Products, Dim_Customers
+
+
+if __name__ == "__main__":
+    Sell_IN, Dim_Products, Dim_Customers = cargar_datos()

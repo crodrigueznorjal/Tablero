@@ -1,0 +1,223 @@
+"""
+inventory.py — Lógica de cálculo de inventario
+
+Funciones puras: reciben DataFrames, devuelven dicts/DataFrames.
+Ninguna función muta estado global.
+"""
+
+from typing import Optional
+import pandas as pd
+
+from .state import INV_RANGE_COLS, INV_PAL
+
+
+# ── Helpers internos ──────────────────────────────────────────────────────
+def _inv_range_mask(dias: pd.Series, col: str) -> pd.Series:
+    dias = pd.to_numeric(dias, errors="coerce")
+    if col == "0 a 6":   return (dias >= 0)  & (dias < 7)
+    if col == "7 a 13":  return (dias >= 7)  & (dias < 14)
+    if col == "14 a 27": return (dias >= 14) & (dias < 28)
+    if col == "28 a 35": return (dias >= 28) & (dias < 36)
+    if col == "36 a 43": return (dias >= 36) & (dias < 44)
+    if col == "44 a 51": return (dias >= 44) & (dias < 52)
+    if col == "mas 52":  return dias >= 52
+    return pd.Series(False, index=dias.index)
+
+
+def _fill_inv_strings(df: pd.DataFrame) -> pd.DataFrame:  # rellena columnas object con "Sin informacion"
+    df = df.copy()
+    for col in df.select_dtypes(include="object").columns:
+        df[col] = df[col].fillna("Sin informacion")
+    return df
+
+
+# ── Enriquecimiento con dims ──────────────────────────────────────────────
+def _enrich_inv_rows(
+    df: pd.DataFrame,
+    dp: pd.DataFrame,
+    dc: pd.DataFrame,
+    art_col: str = "CodArticulo",
+    client_col: str = "CodCliente",
+) -> pd.DataFrame:
+    dp_cols = [c for c in ["ItemCode","ItemName","U_Marca","U_Submarca","U_Categoria","U_Subcategoria"] if c in dp.columns]
+    dc_cols = [c for c in ["CardCode","CardFName"] if c in dc.columns]
+    enriched = (
+        df.merge(dp[dp_cols].drop_duplicates("ItemCode"), left_on=art_col, right_on="ItemCode", how="left")
+          .merge(dc[dc_cols].drop_duplicates("CardCode"), left_on=client_col, right_on="CardCode", how="left")
+    )
+    enriched = _fill_inv_strings(enriched)
+    if "ItemName" not in enriched.columns:
+        enriched["ItemName"] = enriched[art_col].astype(str)
+    return enriched
+
+
+# ── Construcción de tabla de rangos ──────────────────────────────────────
+def _build_inv_range_table(inv_base: pd.DataFrame, inv_days: pd.DataFrame) -> pd.DataFrame:
+    keep = [c for c in ["CodArticulo","CodCliente","CantVentaDia","Dias de Inventario"] if c in inv_days.columns]
+    range_df = inv_base.copy().merge(inv_days[keep], on=["CodArticulo","CodCliente"], how="left")
+    range_df["SumInventario"]    = pd.to_numeric(range_df["SumInventario"], errors="coerce").fillna(0)
+    range_df["Inventario"]       = range_df["SumInventario"]
+    range_df["CantVentaDia"]     = pd.to_numeric(range_df.get("CantVentaDia"), errors="coerce").fillna(0)
+    range_df["Dias de Inventario"] = pd.to_numeric(range_df.get("Dias de Inventario"), errors="coerce")
+
+    zero_velocity = range_df["CantVentaDia"] <= 0
+    range_df.loc[zero_velocity, "Dias de Inventario"] = 999.0
+    for col in INV_RANGE_COLS:
+        range_df[col] = _inv_range_mask(range_df["Dias de Inventario"], col).astype(int)
+    return range_df
+
+
+# ── Termómetro ────────────────────────────────────────────────────────────
+def _build_inv_termometro(range_df: pd.DataFrame) -> dict:
+    termometro = {col: int(pd.to_numeric(range_df[col], errors="coerce").fillna(0).sum()) for col in INV_RANGE_COLS}
+    termometro["total"] = sum(termometro[c] for c in INV_RANGE_COLS)
+    return termometro
+
+
+def _build_inv_termometro_products(range_df: pd.DataFrame) -> dict:  # lista de productos×cliente por rango con unidades, días e inventario
+    products = {}
+    name_col = "ItemName" if "ItemName" in range_df.columns else "CodArticulo"
+    inv_col  = "SumInventario" if "SumInventario" in range_df.columns else "Inventario"
+    cli_col  = "CardFName" if "CardFName" in range_df.columns else "CodCliente"
+
+    for col in INV_RANGE_COLS:
+        sub = range_df[pd.to_numeric(range_df[col], errors="coerce").fillna(0) > 0].copy()
+        if len(sub) == 0:
+            products[col] = []
+            continue
+        grp = (
+            sub.groupby([name_col, cli_col], dropna=False)
+               .agg(count=(col, "sum"), inv=(inv_col, "sum"), dias=("Dias de Inventario", "mean"))
+               .reset_index()
+               .sort_values(["count", name_col], ascending=[False, True])
+        )
+        products[col] = [
+            {"name": str(r[name_col]), "client": str(r[cli_col]),
+             "count": int(r["count"]),
+             "inv": round(float(r["inv"]), 0),
+             "dias": round(float(r["dias"]), 1) if pd.notna(r["dias"]) else None}
+            for _, r in grp.iterrows()
+        ]
+    return products
+
+
+# ── SO reciente (para tácticas) ───────────────────────────────────────────
+def _build_so_recent_maps(so_df_t: Optional[pd.DataFrame]) -> tuple:
+    so_recent_map: dict = {}
+    weekly_by_code: dict = {}
+    if so_df_t is None or len(so_df_t) == 0 or "Ano" not in so_df_t.columns or "Sem" not in so_df_t.columns:
+        return so_recent_map, weekly_by_code
+
+    so_code = "codigoSap" if "codigoSap" in so_df_t.columns else "ItemCode"
+    so_qty  = "QTY" if "QTY" in so_df_t.columns else "VentaUnidades"
+    if so_code not in so_df_t.columns or so_qty not in so_df_t.columns:
+        return so_recent_map, weekly_by_code
+
+    so_wk  = so_df_t["Ano"].astype(int) * 52 + so_df_t["Sem"].astype(int)
+    max_wk = int(so_wk.max())
+    so_tmp = so_df_t[[so_code, so_qty]].copy()
+    so_tmp["_wk"] = so_wk.values
+
+    l4 = so_tmp[so_tmp["_wk"] >= max_wk - 3].groupby(so_code)[so_qty].sum()
+    p4 = so_tmp[(so_tmp["_wk"] >= max_wk - 7) & (so_tmp["_wk"] <= max_wk - 4)].groupby(so_code)[so_qty].sum()
+    for code in set(l4.index) | set(p4.index):
+        so_recent_map[str(code)] = {"last4": float(l4.get(code, 0)), "prev4": float(p4.get(code, 0))}
+
+    for i in range(8):
+        wk_val  = max_wk - 7 + i
+        wk_data = so_tmp[so_tmp["_wk"] == wk_val].groupby(so_code)[so_qty].sum()
+        for code, qty in wk_data.items():
+            code_s = str(code)
+            if code_s not in weekly_by_code:
+                weekly_by_code[code_s] = [0.0] * 8
+            weekly_by_code[code_s][i] = float(qty)
+
+    return so_recent_map, weekly_by_code
+
+
+# ── Etiquetas de táctica ──────────────────────────────────────────────────
+def _inv_tactic_tag(vel: float, dias: float, last4: float, prev4: float) -> tuple:
+    if vel < 0.05 and last4 < 1 and prev4 < 1:
+        return "STOCK MUERTO", "Evaluar discontinuar, liquidar o devolver a proveedor"
+    if vel < 0.05:
+        return "VENTA DETENIDA", "Investigar causa de parada, activar tiendas con promotores"
+    if dias > 35:
+        if last4 > 0 and prev4 > 0 and last4 < prev4 * 0.7:
+            return "CAÍDA DE DEMANDA", "Venta cayó post-carga: revisar precio, activar promociones, evaluar devolución parcial"
+        return "SOBRECOMPRA", "Redistribuir entre tiendas, reducir próxima orden de compra"
+    return "VENTA LENTA", "Evaluar promoción en paquete, ajuste de precio o reducir reposición"
+
+
+def _build_inv_tactics(range_df: pd.DataFrame, so_df_t: Optional[pd.DataFrame], pieces_map: dict = {}) -> dict:  # top 100 artículos por rango con tag, recomendación y sparkline SO
+    tactics: dict = {}
+    so_recent_map, weekly_by_code = _build_so_recent_maps(so_df_t)
+    name_col = "ItemName" if "ItemName" in range_df.columns else None
+
+    for col in INV_RANGE_COLS:
+        sub = range_df[pd.to_numeric(range_df[col], errors="coerce").fillna(0) > 0]
+        if len(sub) == 0:
+            tactics[col] = []
+            continue
+
+        grp = sub.groupby(["CodArticulo", "CodCliente"]).agg(
+            inv_total=("SumInventario", "sum"),
+            dias_mean=("Dias de Inventario", "mean"),
+            vel_mean=("CantVentaDia", "mean"),
+        ).reset_index()
+
+        if name_col and name_col in sub.columns:
+            nm = sub.drop_duplicates("CodArticulo").set_index("CodArticulo")[name_col]
+            grp["_name"] = grp["CodArticulo"].map(nm).fillna(grp["CodArticulo"])
+        else:
+            grp["_name"] = grp["CodArticulo"]
+
+        if "CardFName" in sub.columns:
+            cf = sub.drop_duplicates("CodCliente").set_index("CodCliente")["CardFName"]
+            grp["_client"] = grp["CodCliente"].map(cf).fillna(grp["CodCliente"])
+        else:
+            grp["_client"] = grp["CodCliente"]
+
+        grp = grp.sort_values("inv_total", ascending=False)
+        rows = []
+        for _, r in grp.head(100).iterrows():
+            code = str(r["CodArticulo"])
+            vel       = float(r["vel_mean"])  if pd.notna(r["vel_mean"])  else 0.0
+            vel_units = vel * float(pieces_map.get(code, 1.0))  # cajas → units
+            dias = float(r["dias_mean"]) if pd.notna(r["dias_mean"]) else 999.0
+            so   = so_recent_map.get(code, {"last4": 0.0, "prev4": 0.0})
+            tag, tac = _inv_tactic_tag(vel_units, dias, so["last4"], so["prev4"])
+            rows.append({
+                "code":      code,
+                "name":      str(r["_name"]),
+                "client":    str(r["_client"]),
+                "inv":       round(float(r["inv_total"]), 0),
+                "dias":      round(dias, 1),
+                "velocity":  round(vel_units, 2),
+                "so_last4":  round(so["last4"], 0),
+                "so_trend":  "bajando" if so["last4"] < so["prev4"] * 0.7 else ("cero" if so["last4"] < 1 else "estable"),
+                "so_weekly": weekly_by_code.get(code, [0.0] * 8),
+                "tag":       tag,
+                "tactic":    tac,
+            })
+        tactics[col] = rows
+
+    return tactics
+
+
+# ── Top / Bottom productos ────────────────────────────────────────────────
+def _build_inv_top_products(range_df: pd.DataFrame) -> list:
+    grp = range_df.groupby(["CodArticulo","ItemName"], as_index=False)["SumInventario"].sum()
+    grp = grp.sort_values("SumInventario", ascending=False).head(10)
+    return [
+        {"ItemName": str(r["ItemName"]), "ItemCode": str(r["CodArticulo"]), "Inventario": float(r["SumInventario"])}
+        for _, r in grp.iterrows()
+    ]
+
+
+def _build_inv_bottom_products(df: pd.DataFrame, code_col: str, name_col: str, inv_col: str) -> list:  # bottom 10 artículos con inventario > 0
+    grp = df.groupby([code_col, name_col], as_index=False)[inv_col].sum()
+    grp = grp[pd.to_numeric(grp[inv_col], errors="coerce").fillna(0) > 0].sort_values(inv_col, ascending=True).head(10)
+    return [
+        {"ItemName": str(r[name_col]), "ItemCode": str(r[code_col]), "Inventario": float(r[inv_col])}
+        for _, r in grp.iterrows()
+    ]
